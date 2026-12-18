@@ -2,6 +2,7 @@ package com.solux31th.audiya.domain.auth.service;
 
 import com.solux31th.audiya.domain.auth.dto.request.LoginRequest;
 import com.solux31th.audiya.domain.auth.dto.request.LogoutRequest;
+import com.solux31th.audiya.domain.auth.dto.request.PasswordChangeRequest;
 import com.solux31th.audiya.domain.auth.dto.request.SignupRequest;
 import com.solux31th.audiya.domain.auth.dto.request.TokenRefreshRequest;
 import com.solux31th.audiya.domain.auth.dto.response.AuthTokenResponse;
@@ -118,5 +119,28 @@ public class AuthService {
     // 로그아웃: 이 기기의 refresh 토큰만 삭제한다. 이미 발급된 access 토큰은 만료(30분)될 때까지 유효하다
     public void logout(Long userId, LogoutRequest request) {
         tokenService.revoke(userId, request.deviceId());
+    }
+
+    // 로그인 상태의 비밀번호 변경. 성공하면 지금 기기를 포함한 모든 기기에서 로그아웃된다
+    @Transactional
+    public void changePassword(Long userId, PasswordChangeRequest request) {
+        if (!request.newPassword().equals(request.newPasswordConfirm())) {
+            throw new BusinessException(AuthErrorCode.PASSWORD_MISMATCH);
+        }
+
+        // access 토큰이 아직 유효해도 탈퇴한 계정이면 거절한다
+        User user = userRepository.findById(userId)
+                .filter(u -> u.getDeletedAt() == null)
+                .orElseThrow(() -> new BusinessException(AuthErrorCode.UNAUTHORIZED));
+
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
+            throw new BusinessException(AuthErrorCode.CURRENT_PASSWORD_MISMATCH);
+        }
+        if (passwordEncoder.matches(request.newPassword(), user.getPassword())) {
+            throw new BusinessException(AuthErrorCode.PASSWORD_SAME_AS_CURRENT);
+        }
+
+        user.changePassword(passwordEncoder.encode(request.newPassword()));
+        tokenService.revokeAllAfterCommit(user.getId());
     }
 }
