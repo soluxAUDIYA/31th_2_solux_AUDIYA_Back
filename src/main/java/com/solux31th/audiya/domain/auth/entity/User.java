@@ -56,4 +56,10 @@ public class User extends BaseTimeEntity {
         this.phoneNumber = phoneNumber;
         this.onboardingCompleted = false;
     }
+
+    // 비밀번호 변경 (BCrypt로 인코딩된 값을 받는다). 변경 시각도 함께 기록한다
+    public void changePassword(String encodedPassword) {
+        this.password = encodedPassword;
+        this.passwordChangedAt = LocalDateTime.now();
+    }
 }

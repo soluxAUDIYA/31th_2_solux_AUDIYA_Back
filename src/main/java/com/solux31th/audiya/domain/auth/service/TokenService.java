@@ -8,17 +8,23 @@ import com.solux31th.audiya.global.exception.BusinessException;
 import com.solux31th.audiya.global.security.JwtProvider;
 import com.solux31th.audiya.global.util.CryptoUtil;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 // access 토큰과 refresh 토큰 발급, 재발급, 폐기
 // - access: JWT, 30분
 // - refresh: 무작위 문자열. 원문 대신 해시를 Redis에 저장하고, 기기(deviceId)마다 하나만 둔다
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TokenService {
@@ -110,6 +116,38 @@ public class TokenService {
     // 해당 기기의 refresh 토큰 삭제 (이미 없어도 성공)
     public void revoke(Long userId, String deviceId) {
         redis.delete(RedisKey.refresh(userId, deviceId));
+    }
+
+    // 이 사용자의 모든 기기 refresh 토큰 삭제 (비밀번호 변경, 재설정)
+    // KEYS는 Redis 전체를 막으므로 SCAN으로 나눠서 찾는다
+    public void revokeAll(Long userId) {
+        ScanOptions options = ScanOptions.scanOptions()
+                .match(RedisKey.refreshPattern(userId))
+                .count(100)
+                .build();
+        List<String> keys = new ArrayList<>();
+        try (Cursor<String> cursor = redis.scan(options)) {
+            cursor.forEachRemaining(keys::add);
+        }
+        if (!keys.isEmpty()) {
+            redis.delete(keys);
+        }
+    }
+
+    // 트랜잭션이 커밋된 뒤에 모든 기기 refresh 토큰을 삭제한다
+    // 커밋 전에 지우면, 커밋 직전에 이전 비밀번호로 로그인한 기기의 토큰이 남을 수 있다
+    public void revokeAllAfterCommit(Long userId) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    revokeAll(userId);
+                } catch (Exception e) {
+                    // 비밀번호는 이미 바뀌었으므로 응답은 성공으로 두고, 남은 토큰은 유효시간이 지나면 사라진다
+                    log.error("비밀번호 변경 후 refresh 토큰 삭제에 실패했습니다. userId={}", userId, e);
+                }
+            }
+        });
     }
 
     // refresh 토큰 앞에 userId를 붙인다. 재발급 요청에는 userId가 없어서, 이 값으로 Redis 키를 찾기 위해서다
