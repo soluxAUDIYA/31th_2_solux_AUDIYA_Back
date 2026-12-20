@@ -10,8 +10,14 @@ import java.time.Instant;
 @Getter
 @NoArgsConstructor
 public class GuardianAccessToken {
-    @Id @Column(name = "guardian_access_token_id") private Long id;
-    @Column(name = "token_hash", nullable = false, length = 64) private String tokenHash;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "guardian_access_token_id")
+    private Long id;
+
+    @Column(name = "token_hash", nullable = false, unique = true, length = 64)
+    private String tokenHash;
+
     @Column(nullable = false, length = 20) private String purpose;
     @Column(name = "recipient_phone_number", nullable = false) private String recipientPhoneNumber;
     @Column(name = "expires_at", nullable = false) private Instant expiresAt;
