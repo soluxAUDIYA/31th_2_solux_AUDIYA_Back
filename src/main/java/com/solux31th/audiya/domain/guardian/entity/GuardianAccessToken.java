@@ -27,4 +27,17 @@ public class GuardianAccessToken {
     @Column(name = "emergency_contact_id", nullable = false) private Long contactId;
     @Column(name = "emergency_event_id") private Long emergencyEventId;
     public void accessedAt(Instant now) { lastAccessedAt = now; }
+
+    public static GuardianAccessToken emergency(String hash, Long tripId, Long eventId, Long contactId,
+                                                String phoneNumber, Instant expiresAt) {
+        GuardianAccessToken token = new GuardianAccessToken();
+        token.tokenHash = hash;
+        token.purpose = "EMERGENCY";
+        token.tripId = tripId;
+        token.emergencyEventId = eventId;
+        token.contactId = contactId;
+        token.recipientPhoneNumber = phoneNumber;
+        token.expiresAt = expiresAt;
+        return token;
+    }
 }
