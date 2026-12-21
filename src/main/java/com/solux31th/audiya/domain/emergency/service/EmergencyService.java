@@ -6,6 +6,8 @@ import com.solux31th.audiya.domain.emergency.entity.EmergencyEvent.Status;
 import com.solux31th.audiya.domain.emergency.entity.EmergencyEventLog;
 import com.solux31th.audiya.domain.emergency.repository.EmergencyEventLogRepository;
 import com.solux31th.audiya.domain.emergency.repository.EmergencyEventRepository;
+import com.solux31th.audiya.domain.trip.entity.Trip;
+import com.solux31th.audiya.domain.trip.entity.TripStatus;
 import com.solux31th.audiya.domain.trip.repository.TripRepository;
 import com.solux31th.audiya.global.exception.BusinessException;
 import com.solux31th.audiya.global.exception.CommonErrorCode;
@@ -29,13 +31,30 @@ public class EmergencyService {
     private final EmergencyEventLogRepository logRepository;
 
     public EmergencyStateResponse getState(Long userId, Long tripId) {
+        requireOwner(userId, tripId);
+        return currentState(tripId);
+    }
+
+    public Optional<EmergencySnapshot> streamUpdate(Long userId, Long tripId, String lastId) {
+        Trip trip = requireOwner(userId, tripId);
+        boolean ended = trip.getStatus() == TripStatus.COMPLETED || trip.getStatus() == TripStatus.CANCELLED;
+        String id = tripId + ":" + (ended ? "end" : logRepository.latestLogId(tripId));
+        if (!ended && id.equals(lastId)) {
+            return Optional.empty();
+        }
+        return Optional.of(new EmergencySnapshot(id, currentState(tripId), ended));
+    }
+
+    private Trip requireOwner(Long userId, Long tripId) {
         if (userId == null) {
             throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
         }
-        tripRepository.findById(tripId)
+        return tripRepository.findById(tripId)
                 .filter(trip -> trip.getDeletedAt() == null && userId.equals(trip.getUserId()))
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.NOT_FOUND));
+    }
 
+    private EmergencyStateResponse currentState(Long tripId) {
         return activeEvent(tripId)
                 .map(event -> state(event, null))
                 .orElseGet(() -> EmergencyStateResponse.normal(tripId));
