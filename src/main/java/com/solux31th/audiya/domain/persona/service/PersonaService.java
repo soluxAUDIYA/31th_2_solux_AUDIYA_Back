@@ -40,7 +40,7 @@ public class PersonaService {
 
   public AiSettingResponse getSelectedPersona(Long userId) {
     findUser(userId, false);
-    // 저장된 선택이 없으면 쓰기 없이 기본 민지를 적용한다.
+    // 저장된 선택이 없으면 기본 민지를 적용
     AiPersona persona = settingRepository.findByUser_Id(userId)
       .map(AiSetting::getPersona).orElseGet(() -> findPersona(DEFAULT_PERSONA_ID));
     return new AiSettingResponse(persona.getId(), resolveName(userId, persona),
@@ -81,7 +81,7 @@ public class PersonaService {
     if (userId == null) {
       throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
     }
-    // 같은 사용자의 최초 이름 저장·선택을 직렬화한다.
+    // 같은 사용자의 최초 이름 저장 및 선택을 직렬화
     User user = lock ? entityManager.find(User.class, userId, LockModeType.PESSIMISTIC_WRITE)
       : userRepository.findById(userId).orElse(null);
     if (user == null || user.getDeletedAt() != null) {
