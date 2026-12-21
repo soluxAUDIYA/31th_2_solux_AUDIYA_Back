@@ -73,6 +73,34 @@ public class EmergencyEvent extends BaseTimeEntity {
     @Column(length = 500)
     private String recordingObjectKey;
 
+    public static EmergencyEvent watch(Long tripId, String triggerType, Instant occurredAt) {
+        EmergencyEvent event = new EmergencyEvent();
+        event.tripId = tripId;
+        event.triggerType = triggerType;
+        event.occurredAt = occurredAt;
+        event.status = Status.WATCH;
+        return event;
+    }
+
+    public boolean startCountdown(Instant now) {
+        if (status != Status.WATCH || checkInDeadlineAt != null) {
+            return false;
+        }
+        checkInDeadlineAt = now.plusSeconds(10);
+        return true;
+    }
+
+    public boolean due(Instant now) {
+        return status == Status.WATCH && checkInDeadlineAt != null && !now.isBefore(checkInDeadlineAt);
+    }
+
+    public void endWithTrip(Instant now) {
+        status = Status.RESOLVED;
+        resolvedAt = now;
+        resolutionReason = "TRIP_END";
+        checkInDeadlineAt = null;
+    }
+
     public static EmergencyEvent manualSos(Long tripId, Instant now) {
         EmergencyEvent event = new EmergencyEvent();
         event.tripId = tripId;
