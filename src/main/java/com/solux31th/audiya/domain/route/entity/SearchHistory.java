@@ -65,4 +65,16 @@ public class SearchHistory {
         this.latitude = latitude;
         this.longitude = longitude;
     }
+
+    public boolean isOwnedBy(Long userId) {
+        return this.userId.equals(userId);
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    public void delete(LocalDateTime now) {
+        this.deletedAt = now;
+    }
 }
