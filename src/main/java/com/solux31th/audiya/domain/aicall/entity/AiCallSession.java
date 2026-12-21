@@ -1,0 +1,114 @@
+package com.solux31th.audiya.domain.aicall.entity;
+
+import com.solux31th.audiya.global.entity.BaseTimeEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
+
+// AI 통화 세션 (ERD ai_call_session). user, trip, ai_persona는 다른 도메인이므로 ID만 보관한다
+// 재연결하면 새 세션을 만들기 때문에 귀가 하나에 세션이 여러 개일 수 있다
+@Getter
+@Entity
+@Table(
+        name = "ai_call_session",
+        indexes = {
+                @Index(name = "idx_ai_call_session_user_id_started_at", columnList = "user_id, started_at"),
+                @Index(name = "idx_ai_call_session_trip_id_status", columnList = "trip_id, status")
+        }
+)
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class AiCallSession extends BaseTimeEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "ai_call_session_id")
+    private Long id;
+
+    @Column(name = "user_id", nullable = false)
+    private Long userId;
+
+    @Column(name = "trip_id", nullable = false)
+    private Long tripId;
+
+    @Column(name = "ai_persona_id", nullable = false)
+    private Long aiPersonaId;
+
+    // 사용한 Realtime 모델명
+    @Column(nullable = false, length = 50)
+    private String model;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private AiCallStatus status;
+
+    // 진행 중이면 null
+    @Enumerated(EnumType.STRING)
+    @Column(name = "end_reason", length = 30)
+    private AiCallEndReason endReason;
+
+    @Column(name = "started_at", nullable = false)
+    private LocalDateTime startedAt;
+
+    @Column(name = "ended_at")
+    private LocalDateTime endedAt;
+
+    @Column(name = "duration_seconds")
+    private Integer durationSeconds;
+
+    // 토큰 사용량과 비용은 AI 서버의 종료 보고를 받을 때 채운다 (후속 이슈)
+    @Column(name = "audio_input_tokens", nullable = false)
+    private long audioInputTokens;
+
+    @Column(name = "audio_output_tokens", nullable = false)
+    private long audioOutputTokens;
+
+    @Column(name = "text_input_tokens", nullable = false)
+    private long textInputTokens;
+
+    @Column(name = "text_output_tokens", nullable = false)
+    private long textOutputTokens;
+
+    @Column(name = "estimated_cost", precision = 10, scale = 4)
+    private BigDecimal estimatedCost;
+
+    @Builder
+    private AiCallSession(Long userId, Long tripId, Long aiPersonaId, String model, LocalDateTime startedAt) {
+        this.userId = userId;
+        this.tripId = tripId;
+        this.aiPersonaId = aiPersonaId;
+        this.model = model;
+        this.startedAt = startedAt;
+        this.status = AiCallStatus.CONNECTED;
+    }
+
+    public boolean isConnected() {
+        return status == AiCallStatus.CONNECTED;
+    }
+
+    public boolean isOwnedBy(Long userId) {
+        return this.userId.equals(userId);
+    }
+
+    // 통화 종료. 앱이 꺼져 늦게 정리된 세션이 월 한도를 다 쓰지 않도록, 통화 시간은 1회 최대 시간까지만 기록한다
+    public void end(AiCallEndReason reason, LocalDateTime now, int maxDurationSeconds) {
+        long elapsed = Duration.between(startedAt, now).toSeconds();
+        this.status = AiCallStatus.ENDED;
+        this.endReason = reason;
+        this.endedAt = now;
+        this.durationSeconds = (int) Math.clamp(elapsed, 0L, (long) maxDurationSeconds);
+    }
+}
