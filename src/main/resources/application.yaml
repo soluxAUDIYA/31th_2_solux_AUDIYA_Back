@@ -34,6 +34,16 @@ management:
 app:
   jwt:
     secret: ${JWT_SECRET}
+  ai-call:
+    ws-base-url: ${AI_WS_BASE_URL:ws://localhost:8000}
+    # 32자 이상. AI 서버와 공유하므로 JWT_SECRET과 다른 값을 쓴다
+    ticket-secret: ${AI_CALL_TICKET_SECRET}
+    ticket-ttl-seconds: 60
+    # 아래 네 값은 임시값 (팀 확정 필요)
+    max-duration-seconds: 300
+    monthly-limit-seconds: 1800
+    realtime-model: gpt-realtime
+    default-persona-id: 1
 #   internal:
 #     api-key: ${INTERNAL_API_KEY}
 #   ai-server:
