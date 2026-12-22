@@ -104,11 +104,16 @@ public class AiCallSession extends BaseTimeEntity {
     }
 
     // 통화 종료. 앱이 꺼져 늦게 정리된 세션이 월 한도를 다 쓰지 않도록, 통화 시간은 1회 최대 시간까지만 기록한다
-    public void end(AiCallEndReason reason, LocalDateTime now, int maxDurationSeconds) {
+    // 이미 끝난 세션이면 처음 기록한 종료 정보를 유지하고 false를 돌려준다
+    public boolean end(AiCallEndReason reason, LocalDateTime now, int maxDurationSeconds) {
+        if (!isConnected()) {
+            return false;
+        }
         long elapsed = Duration.between(startedAt, now).toSeconds();
         this.status = AiCallStatus.ENDED;
         this.endReason = reason;
         this.endedAt = now;
         this.durationSeconds = (int) Math.clamp(elapsed, 0L, (long) maxDurationSeconds);
+        return true;
     }
 }
