@@ -6,7 +6,6 @@ import com.solux31th.audiya.domain.emergency.entity.EmergencyEvent.Status;
 import com.solux31th.audiya.domain.emergency.entity.EmergencyEventLog;
 import com.solux31th.audiya.domain.emergency.repository.EmergencyEventLogRepository;
 import com.solux31th.audiya.domain.emergency.repository.EmergencyEventRepository;
-import com.solux31th.audiya.domain.trip.entity.Trip;
 import com.solux31th.audiya.domain.trip.repository.TripRepository;
 import com.solux31th.audiya.global.exception.BusinessException;
 import com.solux31th.audiya.global.exception.CommonErrorCode;
@@ -32,12 +31,9 @@ public class EmergencyService {
         if (userId == null) {
             throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
         }
-        Trip trip = tripRepository.findById(tripId)
-                .filter(value -> value.getDeletedAt() == null)
+        tripRepository.findById(tripId)
+                .filter(trip -> trip.getDeletedAt() == null && userId.equals(trip.getUserId()))
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.NOT_FOUND));
-        if (!userId.equals(trip.getUserId())) {
-            throw new BusinessException(CommonErrorCode.FORBIDDEN);
-        }
 
         return eventRepository.findFirstByTripIdAndStatusInOrderByIdDesc(
                         tripId, List.of(Status.WATCH, Status.ESCALATED))

@@ -30,6 +30,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -66,9 +67,12 @@ class EmergencyControllerTest {
     }
 
     @Test
-    void otherUsersTrip() throws Exception {
+    void otherUsersTripReturnsSameResponseAsMissingTrip() throws Exception {
+        byte[] missing = mvc.perform(get(URL)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+                .andReturn().getResponse().getContentAsByteArray();
         trip(8L);
-        mvc.perform(get(URL)).andExpect(status().isForbidden());
+        mvc.perform(get(URL)).andExpect(status().isNotFound()).andExpect(content().bytes(missing));
         verifyNoInteractions(events, logs);
     }
 
