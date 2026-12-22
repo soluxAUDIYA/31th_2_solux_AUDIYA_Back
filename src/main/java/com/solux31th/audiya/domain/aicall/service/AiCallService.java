@@ -68,6 +68,7 @@ public class AiCallService {
                 .aiPersonaId(persona.aiPersonaId())
                 .model(properties.realtimeModel())
                 .startedAt(LocalDateTime.now(SEOUL))
+                .maxDurationSeconds(allowedSeconds)
                 .build());
 
         return new AiCallStartResponse(

@@ -69,6 +69,11 @@ public class AiCallSession extends BaseTimeEntity {
     @Column(name = "duration_seconds")
     private Integer durationSeconds;
 
+    // 이번 통화에 허용한 시간(초). 시작할 때 1회 최대 시간과 이번 달 남은 시간 중 작은 값으로 정한다
+    // 이 컬럼이 생기기 전에 만든 세션은 null이고, 종료할 때 1회 최대 시간을 대신 쓴다
+    @Column(name = "max_duration_seconds")
+    private Integer maxDurationSeconds;
+
     // 토큰 사용량과 비용은 AI 서버의 종료 보고를 받을 때 채운다 (후속 이슈)
     @Column(name = "audio_input_tokens", nullable = false)
     private long audioInputTokens;
@@ -86,8 +91,10 @@ public class AiCallSession extends BaseTimeEntity {
     private BigDecimal estimatedCost;
 
     @Builder
-    private AiCallSession(Long userId, Long tripId, Long aiPersonaId, String model, LocalDateTime startedAt) {
+    private AiCallSession(Long userId, Long tripId, Long aiPersonaId, String model, LocalDateTime startedAt,
+                          Integer maxDurationSeconds) {
         this.userId = userId;
+        this.maxDurationSeconds = maxDurationSeconds;
         this.tripId = tripId;
         this.aiPersonaId = aiPersonaId;
         this.model = model;
@@ -103,9 +110,10 @@ public class AiCallSession extends BaseTimeEntity {
         return this.userId.equals(userId);
     }
 
-    // 통화 종료. 앱이 꺼져 늦게 정리된 세션이 월 한도를 다 쓰지 않도록, 통화 시간은 1회 최대 시간까지만 기록한다
+    // 통화 종료. 앱이 꺼져 늦게 정리된 세션이 월 한도를 넘겨 쓰지 않도록, 통화 시간은 이 세션에 허용한 시간까지만 기록한다
+    // 허용 시간이 없는 이전 세션은 defaultMaxDurationSeconds(1회 최대 시간)까지만 기록한다
     // 이미 끝난 세션이면 처음 기록한 종료 정보를 유지하고 false를 돌려준다
-    public boolean end(AiCallEndReason reason, LocalDateTime now, int maxDurationSeconds) {
+    public boolean end(AiCallEndReason reason, LocalDateTime now, int defaultMaxDurationSeconds) {
         if (!isConnected()) {
             return false;
         }
@@ -113,7 +121,8 @@ public class AiCallSession extends BaseTimeEntity {
         this.status = AiCallStatus.ENDED;
         this.endReason = reason;
         this.endedAt = now;
-        this.durationSeconds = (int) Math.clamp(elapsed, 0L, (long) maxDurationSeconds);
+        int limit = maxDurationSeconds != null ? maxDurationSeconds : defaultMaxDurationSeconds;
+        this.durationSeconds = (int) Math.clamp(elapsed, 0L, (long) limit);
         return true;
     }
 }
