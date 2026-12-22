@@ -27,6 +27,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -88,10 +89,20 @@ class ManualSosControllerTest {
     }
 
     @Test
-    void rejectsOtherOwnerOrMissingTrip() throws Exception {
+    void hidesOtherOwnersAndDeletedTripsBehindSameNotFoundResponse() throws Exception {
+        byte[] missing = mvc.perform(post("/trips/99/emergency/sos").header(HEADER, key))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+                .andReturn().getResponse().getContentAsByteArray();
+
         when(trip.getUserId()).thenReturn(8L);
-        mvc.perform(post(URL).header(HEADER, key)).andExpect(status().isForbidden());
-        mvc.perform(post("/trips/99/emergency/sos").header(HEADER, key)).andExpect(status().isNotFound());
+        mvc.perform(post(URL).header(HEADER, key)).andExpect(status().isNotFound())
+                .andExpect(content().bytes(missing));
+
+        when(trip.getUserId()).thenReturn(7L);
+        when(trip.getDeletedAt()).thenReturn(LocalDateTime.now());
+        mvc.perform(post(URL).header(HEADER, key)).andExpect(status().isNotFound())
+                .andExpect(content().bytes(missing));
         verifyNoInteractions(events, logs);
     }
 
