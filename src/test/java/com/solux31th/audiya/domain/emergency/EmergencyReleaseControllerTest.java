@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -112,12 +113,26 @@ class EmergencyReleaseControllerTest {
     }
 
     @Test
-    void requiresOwner() throws Exception {
+    void hidesOtherOwnersAndDeletedTripsBehindSameNotFoundResponse() throws Exception {
         when(trip.getUserId()).thenReturn(8L);
-        mvc.perform(request(BODY)).andExpect(status().isForbidden());
+        byte[] other = mvc.perform(request(BODY)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+                .andReturn().getResponse().getContentAsByteArray();
+
+        when(trip.getUserId()).thenReturn(7L);
+        when(trip.getDeletedAt()).thenReturn(LocalDateTime.now());
+        mvc.perform(request(BODY)).andExpect(status().isNotFound()).andExpect(content().bytes(other));
+
+        when(em.find(Trip.class, 12L, LockModeType.PESSIMISTIC_WRITE)).thenReturn(null);
+        mvc.perform(request(BODY)).andExpect(status().isNotFound()).andExpect(content().bytes(other));
+        verifyNoInteractions(events, logs);
+    }
+
+    @Test
+    void unauthenticated() throws Exception {
         SecurityContextHolder.clearContext();
         mvc.perform(request(BODY)).andExpect(status().isUnauthorized());
-        verifyNoInteractions(logs);
+        verifyNoInteractions(em, events, logs);
     }
 
     @Test

@@ -44,11 +44,8 @@ public class EmergencyReleaseService {
 
         // 수동 SOS와 동일하게 귀가 행부터 잠근 뒤 현재 사건과 마감 시각을 확인한다.
         Trip trip = entityManager.find(Trip.class, tripId, LockModeType.PESSIMISTIC_WRITE);
-        if (trip == null || trip.getDeletedAt() != null) {
+        if (trip == null || trip.getDeletedAt() != null || !userId.equals(trip.getUserId())) {
             throw new BusinessException(CommonErrorCode.NOT_FOUND);
-        }
-        if (!userId.equals(trip.getUserId())) {
-            throw new BusinessException(CommonErrorCode.FORBIDDEN);
         }
 
         String requestKey = "release:" + userId + ":" + UUID.fromString(key);
