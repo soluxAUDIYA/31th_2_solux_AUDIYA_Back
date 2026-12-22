@@ -226,11 +226,23 @@ public class PhoneVerificationService {
         redis.expire(otpKey, CODE_TTL);
 
         // 재전송은 새 요청이므로 requestKey를 매번 새로 만든다
-        SmsSendResult result = smsService.send(SmsSendRequest.of(
-                phone,
-                purpose.messageType,
-                purpose.messageFormat.formatted(code),
-                purpose.messageType.name() + ":" + UUID.randomUUID()));
+        SmsSendResult result;
+        try {
+            result = smsService.send(SmsSendRequest.of(
+                    phone,
+                    purpose.messageType,
+                    purpose.messageFormat.formatted(code),
+                    purpose.messageType.name() + ":" + UUID.randomUUID()));
+        } catch (RuntimeException e) {
+            // 문자 이력 저장 등에서 예외가 나도, 가입 여부를 숨기는 용도에서는 가입되지 않은 번호와 같은 응답을 준다
+            // 다른 용도는 기존처럼 예외를 그대로 던진다
+            if (!purpose.hideRegistration) {
+                throw e;
+            }
+            redis.delete(otpKey);
+            log.warn("인증번호 문자 발송 중 오류가 발생했습니다. type={}", purpose.messageType, e);
+            return response;
+        }
 
         if (!result.success()) {
             redis.delete(otpKey);

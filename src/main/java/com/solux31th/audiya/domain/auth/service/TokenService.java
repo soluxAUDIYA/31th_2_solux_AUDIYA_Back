@@ -39,11 +39,15 @@ public class TokenService {
     private static final String FIELD_VERSION = "ver";
 
     // 저장된 해시와 비교해서 같을 때만 새 해시로 바꾸고 만료 시간을 다시 건다 (확인과 교체를 한 번에 처리한다)
-    // 해시가 다르면 0. 저장된 비밀번호 버전이 지금 값과 다르면 이전 비밀번호로 받은 토큰이므로 지우고 0
+    // 해시가 다르면 키를 건드리지 않고 0. 그 사이 같은 기기에서 새로 로그인해 저장된 키를 지우지 않기 위해서다
+    // 해시는 같은데 비밀번호 버전이 지금 값과 다르면 이전 비밀번호로 받은 토큰이므로 지우고 0
     // ARGV[1]: 기존 해시, ARGV[2]: 새 해시, ARGV[3]: 유효시간(밀리초), ARGV[4]: 지금 비밀번호 버전
     private static final DefaultRedisScript<Long> ROTATE_SCRIPT = new DefaultRedisScript<>("""
             local stored = redis.call('HGET', KEYS[1], 'tokenHash')
             if not stored then
+                return 0
+            end
+            if stored ~= ARGV[1] then
                 return 0
             end
             local version = redis.call('HGET', KEYS[1], 'ver') or '0'
@@ -51,12 +55,22 @@ public class TokenService {
                 redis.call('DEL', KEYS[1])
                 return 0
             end
-            if stored ~= ARGV[1] then
-                return 0
-            end
             redis.call('HSET', KEYS[1], 'tokenHash', ARGV[2])
             redis.call('PEXPIRE', KEYS[1], ARGV[3])
             return 1
+            """, Long.class);
+
+    // 비밀번호 버전이 ARGV[1]과 다른 키만 지운다. 비밀번호를 바꾼 뒤 새 비밀번호로 로그인한 기기의 키는 남긴다
+    // 확인과 삭제를 한 번에 처리해서, 확인한 뒤 새 로그인이 같은 키를 덮어쓴 경우에도 그 키를 지우지 않는다
+    private static final DefaultRedisScript<Long> REVOKE_OLD_VERSION_SCRIPT = new DefaultRedisScript<>("""
+            local deleted = 0
+            for _, key in ipairs(KEYS) do
+                local version = redis.call('HGET', key, 'ver') or '0'
+                if version ~= ARGV[1] then
+                    deleted = deleted + redis.call('DEL', key)
+                end
+            end
+            return deleted
             """, Long.class);
 
     // 해시, 로그인 유지 여부, 비밀번호 버전, 만료 시간을 한 번에 저장한다
@@ -128,9 +142,9 @@ public class TokenService {
         redis.delete(RedisKey.refresh(userId, deviceId));
     }
 
-    // 이 사용자의 모든 기기 refresh 토큰 삭제 (비밀번호 변경, 재설정)
+    // 이 사용자의 기기 refresh 토큰 중 지금 비밀번호 버전이 아닌 것을 삭제한다 (비밀번호 변경, 재설정)
     // KEYS는 Redis 전체를 막으므로 SCAN으로 나눠서 찾는다
-    public void revokeAll(Long userId) {
+    public void revokeAll(Long userId, long currentVersion) {
         ScanOptions options = ScanOptions.scanOptions()
                 .match(RedisKey.refreshPattern(userId))
                 .count(100)
@@ -140,18 +154,18 @@ public class TokenService {
             cursor.forEachRemaining(keys::add);
         }
         if (!keys.isEmpty()) {
-            redis.delete(keys);
+            redis.execute(REVOKE_OLD_VERSION_SCRIPT, keys, String.valueOf(currentVersion));
         }
     }
 
-    // 트랜잭션이 커밋된 뒤에 모든 기기 refresh 토큰을 삭제한다
+    // 트랜잭션이 커밋된 뒤에 이전 비밀번호로 받은 refresh 토큰을 모두 삭제한다 (currentVersion: 변경 후 버전)
     // 정리 목적이다. 삭제가 실패하거나 진행 중이던 로그인이 토큰을 새로 저장해도, 버전이 달라서 재발급에서 거절된다
-    public void revokeAllAfterCommit(Long userId) {
+    public void revokeAllAfterCommit(Long userId, long currentVersion) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
                 try {
-                    revokeAll(userId);
+                    revokeAll(userId, currentVersion);
                 } catch (Exception e) {
                     // 비밀번호는 이미 바뀌었으므로 응답은 성공으로 둔다. 남은 토큰은 버전이 달라서 재발급에 쓸 수 없다
                     log.error("비밀번호 변경 후 refresh 토큰 삭제에 실패했습니다. userId={}", userId, e);

@@ -56,7 +56,7 @@ class AuthServicePasswordChangeTest {
         assertThat(user.getPasswordChangedAt()).isNotNull();
         // 버전이 올라가서 이전에 발급한 토큰이 모두 무효가 된다
         assertThat(user.getCredentialVersion()).isEqualTo(1L);
-        verify(tokenService).revokeAllAfterCommit(1L);
+        verify(tokenService).revokeAllAfterCommit(1L, 1L);
         verify(loginAttemptService).clear("01012345678");
     }
 
@@ -66,7 +66,7 @@ class AuthServicePasswordChangeTest {
                 new PasswordChangeRequest("wrongPass1!", NEW_PASSWORD, NEW_PASSWORD)))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(AuthErrorCode.CURRENT_PASSWORD_MISMATCH);
-        verify(tokenService, never()).revokeAllAfterCommit(anyLong());
+        verify(tokenService, never()).revokeAllAfterCommit(anyLong(), anyLong());
         // 틀리면 로그인과 같은 실패 횟수에 쌓인다
         verify(loginAttemptService).recordFailure("01012345678");
         assertThat(user.getCredentialVersion()).isZero();

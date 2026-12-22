@@ -63,7 +63,7 @@ class PasswordResetServiceTest {
         assertThat(passwordEncoder.matches(NEW_PASSWORD, user.getPassword())).isTrue();
         assertThat(user.getPasswordChangedAt()).isNotNull();
         assertThat(user.getCredentialVersion()).isEqualTo(1L);
-        verify(tokenService).revokeAllAfterCommit(1L);
+        verify(tokenService).revokeAllAfterCommit(1L, 1L);
         verify(loginAttemptService).clear("01012345678");
     }
 

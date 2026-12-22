@@ -45,7 +45,7 @@ public class PasswordResetService {
         user.changePassword(passwordEncoder.encode(request.newPassword()));
 
         // 모든 기기에서 로그아웃시키고, 이전 비밀번호로 쌓인 로그인 실패 잠금도 풀어준다
-        tokenService.revokeAllAfterCommit(user.getId());
+        tokenService.revokeAllAfterCommit(user.getId(), user.getCredentialVersion());
         loginAttemptService.clear(user.getPhoneNumber());
     }
 

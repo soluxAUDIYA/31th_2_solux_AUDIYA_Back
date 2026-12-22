@@ -146,7 +146,7 @@ public class AuthService {
 
         // 버전이 올라가서 이전에 발급한 access, refresh 토큰과 재설정 토큰이 모두 무효가 된다
         user.changePassword(passwordEncoder.encode(request.newPassword()));
-        tokenService.revokeAllAfterCommit(user.getId());
+        tokenService.revokeAllAfterCommit(user.getId(), user.getCredentialVersion());
         loginAttemptService.clear(user.getPhoneNumber());
     }
 }

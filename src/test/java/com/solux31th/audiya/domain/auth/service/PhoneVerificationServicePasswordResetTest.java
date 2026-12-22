@@ -141,6 +141,28 @@ class PhoneVerificationServicePasswordResetTest {
         verify(valueOps).set(startsWith("reset:token:"), eq("1:0"), eq(Duration.ofMinutes(10)));
     }
 
+    @Test
+    void 가입된_번호의_문자_발송_중_예외가_나도_같은_성공_응답을_준다() {
+        when(userRepository.findByPhoneNumberAndDeletedAtIsNull(PHONE)).thenReturn(Optional.of(user()));
+        when(smsService.send(any())).thenThrow(new IllegalStateException("sms_log 저장 실패"));
+
+        PhoneVerificationSendResponse response = service.sendPasswordResetCode(new PhoneVerificationRequest(PHONE), "1.1.1.1");
+
+        assertThat(response).isEqualTo(new PhoneVerificationSendResponse(180, 30));
+        verify(redis).delete("otp:reset:" + PHONE);
+        verify(redis, never()).delete("otp:reset:resend:" + PHONE);
+        verify(valueOps, never()).decrement(anyString());
+    }
+
+    @Test
+    void 가입_인증번호_발송_중_예외는_그대로_던진다() {
+        when(userRepository.existsByPhoneNumber(PHONE)).thenReturn(false);
+        when(smsService.send(any())).thenThrow(new IllegalStateException("sms_log 저장 실패"));
+
+        assertThatThrownBy(() -> service.sendSignupCode(new PhoneVerificationRequest(PHONE), "1.1.1.1"))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
     private User user() {
         User user = User.builder().name("김다은").nickname("daeun").password("hash").phoneNumber(PHONE).build();
         org.springframework.test.util.ReflectionTestUtils.setField(user, "id", 1L);
