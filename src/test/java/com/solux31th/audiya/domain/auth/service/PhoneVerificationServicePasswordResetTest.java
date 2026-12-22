@@ -22,6 +22,7 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -122,7 +123,7 @@ class PhoneVerificationServicePasswordResetTest {
 
         assertThat(response).isEqualTo(new PhoneVerificationSendResponse(180, 30));
         // 인증번호는 지우지만, 재전송 잠금과 일일 횟수는 가입되지 않은 번호처럼 그대로 둔다
-        verify(redis).delete("otp:reset:" + PHONE);
+        verify(redis).execute(any(RedisScript.class), eq(List.of("otp:reset:" + PHONE)), anyString());
         verify(redis, never()).delete("otp:reset:resend:" + PHONE);
         verify(valueOps, never()).decrement(anyString());
     }
@@ -149,7 +150,7 @@ class PhoneVerificationServicePasswordResetTest {
         PhoneVerificationSendResponse response = service.sendPasswordResetCode(new PhoneVerificationRequest(PHONE), "1.1.1.1");
 
         assertThat(response).isEqualTo(new PhoneVerificationSendResponse(180, 30));
-        verify(redis).delete("otp:reset:" + PHONE);
+        verify(redis).execute(any(RedisScript.class), eq(List.of("otp:reset:" + PHONE)), anyString());
         verify(redis, never()).delete("otp:reset:resend:" + PHONE);
         verify(valueOps, never()).decrement(anyString());
     }

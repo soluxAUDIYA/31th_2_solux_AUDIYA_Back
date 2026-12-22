@@ -60,13 +60,15 @@ public class TokenService {
             return 1
             """, Long.class);
 
-    // 비밀번호 버전이 ARGV[1]과 다른 키만 지운다. 비밀번호를 바꾼 뒤 새 비밀번호로 로그인한 기기의 키는 남긴다
+    // 비밀번호 버전이 ARGV[1]보다 작은 키만 지운다 (ver가 없는 이전 키는 0으로 본다)
+    // 비밀번호를 바꾼 뒤 새 비밀번호로 로그인한 기기의 키는 남긴다. 정리가 늦게 실행돼서 그 사이 비밀번호가 한 번 더 바뀌었어도,
+    // 더 최신 버전으로 로그인한 키는 지우지 않는다
     // 확인과 삭제를 한 번에 처리해서, 확인한 뒤 새 로그인이 같은 키를 덮어쓴 경우에도 그 키를 지우지 않는다
     private static final DefaultRedisScript<Long> REVOKE_OLD_VERSION_SCRIPT = new DefaultRedisScript<>("""
             local deleted = 0
             for _, key in ipairs(KEYS) do
                 local version = redis.call('HGET', key, 'ver') or '0'
-                if version ~= ARGV[1] then
+                if tonumber(version) < tonumber(ARGV[1]) then
                     deleted = deleted + redis.call('DEL', key)
                 end
             end

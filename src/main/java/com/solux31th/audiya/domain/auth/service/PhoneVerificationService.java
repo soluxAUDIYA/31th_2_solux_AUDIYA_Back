@@ -72,6 +72,16 @@ public class PhoneVerificationService {
             return count
             """, Long.class);
 
+    // 저장된 인증번호가 이 발송에서 저장한 값일 때만 지운다 (확인과 삭제를 한 번에 처리한다)
+    // 발송이 늦어지는 사이 재전송으로 새 인증번호가 저장됐다면, 늦게 실패한 이전 발송이 그 값을 지우지 않게 한다
+    // KEYS[1]: 인증번호 키, ARGV[1]: 이 발송에서 저장한 인증번호 해시
+    private static final RedisScript<Long> DELETE_IF_SAME_CODE_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('HGET', KEYS[1], 'code') == ARGV[1] then
+                return redis.call('DEL', KEYS[1])
+            end
+            return 0
+            """, Long.class);
+
     // 인증번호 확인을 Redis에서 한 번에 처리한다 (존재 확인, 횟수 확인, 비교, 삭제)
     // KEYS[1]: 인증번호 키, ARGV[1]: 입력한 인증번호의 해시, ARGV[2]: 최대 실패 횟수
     // 반환: 0 성공, 1 만료, 2 불일치, 3 횟수 초과
@@ -220,8 +230,9 @@ public class PhoneVerificationService {
         // 인증번호와 실패 횟수를 한 번에 저장한다 (기존 값은 덮어쓴다)
         String otpKey = purpose.otpKey.apply(phone);
         String code = CryptoUtil.randomCode6();
+        String codeHash = hashCode(phone, code);
         redis.opsForHash().putAll(otpKey, Map.of(
-                FIELD_CODE, hashCode(phone, code),
+                FIELD_CODE, codeHash,
                 FIELD_FAILS, "0"));
         redis.expire(otpKey, CODE_TTL);
 
@@ -239,13 +250,13 @@ public class PhoneVerificationService {
             if (!purpose.hideRegistration) {
                 throw e;
             }
-            redis.delete(otpKey);
+            deleteIfSameCode(otpKey, codeHash);
             log.warn("인증번호 문자 발송 중 오류가 발생했습니다. type={}", purpose.messageType, e);
             return response;
         }
 
         if (!result.success()) {
-            redis.delete(otpKey);
+            deleteIfSameCode(otpKey, codeHash);
 
             // 가입 여부를 숨기는 용도에서는 가입되지 않은 번호와 똑같이 보이도록 성공 응답을 주고, 잠금과 횟수도 그대로 둔다
             if (purpose.hideRegistration) {
@@ -285,6 +296,10 @@ public class PhoneVerificationService {
         if (result == RESULT_EXCEEDED) {
             throw new BusinessException(AuthErrorCode.CODE_ATTEMPTS_EXCEEDED);
         }
+    }
+
+    private void deleteIfSameCode(String otpKey, String codeHash) {
+        redis.execute(DELETE_IF_SAME_CODE_SCRIPT, List.of(otpKey), codeHash);
     }
 
     // 6자리 숫자는 해시만으로는 약해서 전화번호를 섞어 저장하고, 실패 횟수 제한으로 보완한다
