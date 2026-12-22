@@ -28,6 +28,7 @@ public enum AuthErrorCode implements ErrorCode {
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
 
     // 비밀번호 재설정, 변경
+    RESET_CODE_INVALID(HttpStatus.BAD_REQUEST, "인증번호가 올바르지 않거나 만료되었습니다. 인증번호를 다시 확인하거나 다시 요청해 주세요."),
     RESET_TOKEN_INVALID(HttpStatus.BAD_REQUEST, "비밀번호 재설정 시간이 만료되었습니다. 인증을 다시 진행해 주세요."),
     CURRENT_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 일치하지 않습니다."),
     PASSWORD_SAME_AS_CURRENT(HttpStatus.BAD_REQUEST, "현재 비밀번호와 다른 비밀번호를 입력해 주세요.");

@@ -44,6 +44,10 @@ public class User extends BaseTimeEntity {
     @Column(name = "password_changed_at")
     private LocalDateTime passwordChangedAt;
 
+    // 비밀번호가 바뀔 때마다 1씩 올린다. 토큰에 발급 당시 값을 담아 두고, 지금 값과 다르면 이전 비밀번호로 받은 토큰으로 보고 거절한다
+    @Column(name = "credential_version", nullable = false)
+    private long credentialVersion;
+
     // 탈퇴 시각 (soft delete)
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
@@ -57,9 +61,10 @@ public class User extends BaseTimeEntity {
         this.onboardingCompleted = false;
     }
 
-    // 비밀번호 변경 (BCrypt로 인코딩된 값을 받는다). 변경 시각도 함께 기록한다
+    // 비밀번호 변경 (BCrypt로 인코딩된 값을 받는다). 변경 시각을 기록하고, 이전에 발급한 토큰이 모두 무효가 되도록 버전을 올린다
     public void changePassword(String encodedPassword) {
         this.password = encodedPassword;
         this.passwordChangedAt = LocalDateTime.now();
+        this.credentialVersion++;
     }
 }

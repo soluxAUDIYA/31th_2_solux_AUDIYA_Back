@@ -32,14 +32,14 @@ public class PasswordResetService {
         }
 
         // 조회와 삭제를 한 번에 처리해서 같은 토큰으로 동시에 요청해도 한 번만 통과한다 (1회용)
-        String userId = redis.opsForValue().getAndDelete(RedisKey.resetToken(CryptoUtil.sha256Hex(request.resetToken())));
-        if (userId == null) {
-            throw new BusinessException(AuthErrorCode.RESET_TOKEN_INVALID);
-        }
+        String value = redis.opsForValue().getAndDelete(RedisKey.resetToken(CryptoUtil.sha256Hex(request.resetToken())));
+        ResetTokenValue token = ResetTokenValue.parse(value);
 
-        // 토큰 발급 이후에 탈퇴한 경우
-        User user = userRepository.findById(Long.valueOf(userId))
+        // 행을 잠가서 같은 계정의 비밀번호 변경과 동시에 실행되지 않게 한다
+        // 토큰 발급 이후에 탈퇴했거나, 그 사이 비밀번호가 바뀌었으면(다른 재설정 토큰으로 이미 재설정한 경우 포함) 거절한다
+        User user = userRepository.findByIdForUpdate(token.userId())
                 .filter(u -> u.getDeletedAt() == null)
+                .filter(u -> u.getCredentialVersion() == token.credentialVersion())
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.RESET_TOKEN_INVALID));
 
         user.changePassword(passwordEncoder.encode(request.newPassword()));
@@ -47,5 +47,27 @@ public class PasswordResetService {
         // 모든 기기에서 로그아웃시키고, 이전 비밀번호로 쌓인 로그인 실패 잠금도 풀어준다
         tokenService.revokeAllAfterCommit(user.getId());
         loginAttemptService.clear(user.getPhoneNumber());
+    }
+
+    // 재설정 토큰에 저장하는 값: "userId:발급 당시 비밀번호 버전"
+    record ResetTokenValue(Long userId, long credentialVersion) {
+
+        static String format(Long userId, long credentialVersion) {
+            return userId + ":" + credentialVersion;
+        }
+
+        // 값이 없거나 형식이 다르면(만료, 이미 사용, 이전 형식) 유효하지 않은 토큰으로 처리한다
+        static ResetTokenValue parse(String value) {
+            if (value == null) {
+                throw new BusinessException(AuthErrorCode.RESET_TOKEN_INVALID);
+            }
+            int colon = value.indexOf(':');
+            try {
+                return new ResetTokenValue(Long.valueOf(value.substring(0, colon)),
+                        Long.parseLong(value.substring(colon + 1)));
+            } catch (RuntimeException e) {
+                throw new BusinessException(AuthErrorCode.RESET_TOKEN_INVALID);
+            }
+        }
     }
 }

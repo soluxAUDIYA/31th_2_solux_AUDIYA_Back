@@ -13,6 +13,8 @@ import com.solux31th.audiya.global.sms.SmsSendResult;
 import com.solux31th.audiya.global.sms.SmsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -90,14 +92,39 @@ class PhoneVerificationServicePasswordResetTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void 가입되지_않은_번호의_확인은_CODE_EXPIRED로_가입_여부를_숨긴다() {
+    void 가입되지_않은_번호의_확인은_RESET_CODE_INVALID로_가입_여부를_숨긴다() {
         // 저장된 인증번호가 없으므로 확인 스크립트는 만료(1)를 돌려준다
         when(redis.execute(any(RedisScript.class), anyList(), any(), any())).thenReturn(1L);
 
         assertThatThrownBy(() -> service.confirmPasswordResetCode(new PhoneVerificationConfirmRequest(PHONE, "123456")))
                 .isInstanceOf(BusinessException.class)
-                .extracting("errorCode").isEqualTo(AuthErrorCode.CODE_EXPIRED);
+                .extracting("errorCode").isEqualTo(AuthErrorCode.RESET_CODE_INVALID);
         verify(valueOps, never()).set(anyString(), anyString(), any(Duration.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {2L, 3L})
+    @SuppressWarnings("unchecked")
+    void 가입된_번호의_불일치와_횟수_초과도_같은_RESET_CODE_INVALID로_응답한다(long scriptResult) {
+        when(redis.execute(any(RedisScript.class), anyList(), any(), any())).thenReturn(scriptResult);
+
+        assertThatThrownBy(() -> service.confirmPasswordResetCode(new PhoneVerificationConfirmRequest(PHONE, "123456")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(AuthErrorCode.RESET_CODE_INVALID);
+    }
+
+    @Test
+    void 가입된_번호의_문자_발송이_실패해도_가입되지_않은_번호와_같은_응답과_잠금을_유지한다() {
+        when(userRepository.findByPhoneNumberAndDeletedAtIsNull(PHONE)).thenReturn(Optional.of(user()));
+        when(smsService.send(any())).thenReturn(SmsSendResult.fail("PROVIDER_ERROR", "down"));
+
+        PhoneVerificationSendResponse response = service.sendPasswordResetCode(new PhoneVerificationRequest(PHONE), "1.1.1.1");
+
+        assertThat(response).isEqualTo(new PhoneVerificationSendResponse(180, 30));
+        // 인증번호는 지우지만, 재전송 잠금과 일일 횟수는 가입되지 않은 번호처럼 그대로 둔다
+        verify(redis).delete("otp:reset:" + PHONE);
+        verify(redis, never()).delete("otp:reset:resend:" + PHONE);
+        verify(valueOps, never()).decrement(anyString());
     }
 
     @Test
@@ -110,7 +137,8 @@ class PhoneVerificationServicePasswordResetTest {
 
         assertThat(response.resetToken()).isNotBlank();
         assertThat(response.expiresInSeconds()).isEqualTo(600);
-        verify(valueOps).set(startsWith("reset:token:"), eq("1"), eq(Duration.ofMinutes(10)));
+        // 재설정 토큰에는 userId와 발급 당시 비밀번호 버전을 함께 저장한다
+        verify(valueOps).set(startsWith("reset:token:"), eq("1:0"), eq(Duration.ofMinutes(10)));
     }
 
     private User user() {

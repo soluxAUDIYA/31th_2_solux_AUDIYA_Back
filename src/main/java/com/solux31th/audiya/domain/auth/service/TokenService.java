@@ -24,6 +24,7 @@ import java.util.List;
 // access 토큰과 refresh 토큰 발급, 재발급, 폐기
 // - access: JWT, 30분
 // - refresh: 무작위 문자열. 원문 대신 해시를 Redis에 저장하고, 기기(deviceId)마다 하나만 둔다
+// - 두 토큰 모두 발급 당시 비밀번호 버전을 함께 기록한다. 비밀번호가 바뀌면 버전이 달라져서 이전 토큰은 쓸 수 없다
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -35,12 +36,19 @@ public class TokenService {
 
     private static final String FIELD_TOKEN_HASH = "tokenHash";
     private static final String FIELD_KEEP_LOGGED_IN = "keepLoggedIn";
+    private static final String FIELD_VERSION = "ver";
 
     // 저장된 해시와 비교해서 같을 때만 새 해시로 바꾸고 만료 시간을 다시 건다 (확인과 교체를 한 번에 처리한다)
-    // 해시가 다르면 0
+    // 해시가 다르면 0. 저장된 비밀번호 버전이 지금 값과 다르면 이전 비밀번호로 받은 토큰이므로 지우고 0
+    // ARGV[1]: 기존 해시, ARGV[2]: 새 해시, ARGV[3]: 유효시간(밀리초), ARGV[4]: 지금 비밀번호 버전
     private static final DefaultRedisScript<Long> ROTATE_SCRIPT = new DefaultRedisScript<>("""
             local stored = redis.call('HGET', KEYS[1], 'tokenHash')
             if not stored then
+                return 0
+            end
+            local version = redis.call('HGET', KEYS[1], 'ver') or '0'
+            if version ~= ARGV[4] then
+                redis.call('DEL', KEYS[1])
                 return 0
             end
             if stored ~= ARGV[1] then
@@ -51,9 +59,9 @@ public class TokenService {
             return 1
             """, Long.class);
 
-    // 해시, 로그인 유지 여부, 만료 시간을 한 번에 저장한다
+    // 해시, 로그인 유지 여부, 비밀번호 버전, 만료 시간을 한 번에 저장한다
     private static final DefaultRedisScript<Long> ISSUE_SCRIPT = new DefaultRedisScript<>("""
-        redis.call('HSET', KEYS[1], 'tokenHash', ARGV[1], 'keepLoggedIn', ARGV[2])
+        redis.call('HSET', KEYS[1], 'tokenHash', ARGV[1], 'keepLoggedIn', ARGV[2], 'ver', ARGV[4])
         redis.call('PEXPIRE', KEYS[1], ARGV[3])
         return 1
         """, Long.class);
@@ -71,7 +79,8 @@ public class TokenService {
         redis.execute(ISSUE_SCRIPT, List.of(key),
                 CryptoUtil.sha256Hex(refreshToken),
                 String.valueOf(keepLoggedIn),
-                String.valueOf(refreshTtl.toMillis()));
+                String.valueOf(refreshTtl.toMillis()),
+                String.valueOf(user.getCredentialVersion()));
 
         return toResponse(user, refreshToken, refreshTtl);
     }
@@ -105,7 +114,8 @@ public class TokenService {
                 List.of(key),
                 CryptoUtil.sha256Hex(oldRefreshToken),
                 CryptoUtil.sha256Hex(newRefreshToken),
-                String.valueOf(refreshTtl.toMillis()));
+                String.valueOf(refreshTtl.toMillis()),
+                String.valueOf(user.getCredentialVersion()));
         if (result == null || result != 1L) {
             throw new BusinessException(AuthErrorCode.REFRESH_TOKEN_INVALID);
         }
@@ -135,7 +145,7 @@ public class TokenService {
     }
 
     // 트랜잭션이 커밋된 뒤에 모든 기기 refresh 토큰을 삭제한다
-    // 커밋 전에 지우면, 커밋 직전에 이전 비밀번호로 로그인한 기기의 토큰이 남을 수 있다
+    // 정리 목적이다. 삭제가 실패하거나 진행 중이던 로그인이 토큰을 새로 저장해도, 버전이 달라서 재발급에서 거절된다
     public void revokeAllAfterCommit(Long userId) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
@@ -143,7 +153,7 @@ public class TokenService {
                 try {
                     revokeAll(userId);
                 } catch (Exception e) {
-                    // 비밀번호는 이미 바뀌었으므로 응답은 성공으로 두고, 남은 토큰은 유효시간이 지나면 사라진다
+                    // 비밀번호는 이미 바뀌었으므로 응답은 성공으로 둔다. 남은 토큰은 버전이 달라서 재발급에 쓸 수 없다
                     log.error("비밀번호 변경 후 refresh 토큰 삭제에 실패했습니다. userId={}", userId, e);
                 }
             }
@@ -158,7 +168,7 @@ public class TokenService {
     private AuthTokenResponse toResponse(User user, String refreshToken, Duration refreshTtl) {
         return new AuthTokenResponse(
                 user.getId(),
-                jwtProvider.createAccessToken(user.getId()),
+                jwtProvider.createAccessToken(user.getId(), user.getCredentialVersion()),
                 jwtProvider.getAccessTokenTtlSeconds(),
                 refreshToken,
                 refreshTtl.toSeconds(),

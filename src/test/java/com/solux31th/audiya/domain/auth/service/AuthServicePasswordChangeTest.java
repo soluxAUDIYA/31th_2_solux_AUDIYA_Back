@@ -17,6 +17,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -30,6 +32,7 @@ class AuthServicePasswordChangeTest {
     private final UserRepository userRepository = mock(UserRepository.class);
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private final TokenService tokenService = mock(TokenService.class);
+    private final LoginAttemptService loginAttemptService = mock(LoginAttemptService.class);
 
     private AuthService service;
     private User user;
@@ -37,12 +40,12 @@ class AuthServicePasswordChangeTest {
     @BeforeEach
     void setUp() {
         service = new AuthService(userRepository, passwordEncoder, mock(StringRedisTemplate.class),
-                tokenService, mock(LoginAttemptService.class));
+                tokenService, loginAttemptService);
 
         user = User.builder().name("김다은").nickname("daeun").password(passwordEncoder.encode(CURRENT))
                 .phoneNumber("01012345678").build();
         ReflectionTestUtils.setField(user, "id", 1L);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
     }
 
     @Test
@@ -51,7 +54,10 @@ class AuthServicePasswordChangeTest {
 
         assertThat(passwordEncoder.matches(NEW_PASSWORD, user.getPassword())).isTrue();
         assertThat(user.getPasswordChangedAt()).isNotNull();
+        // 버전이 올라가서 이전에 발급한 토큰이 모두 무효가 된다
+        assertThat(user.getCredentialVersion()).isEqualTo(1L);
         verify(tokenService).revokeAllAfterCommit(1L);
+        verify(loginAttemptService).clear("01012345678");
     }
 
     @Test
@@ -61,6 +67,21 @@ class AuthServicePasswordChangeTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(AuthErrorCode.CURRENT_PASSWORD_MISMATCH);
         verify(tokenService, never()).revokeAllAfterCommit(anyLong());
+        // 틀리면 로그인과 같은 실패 횟수에 쌓인다
+        verify(loginAttemptService).recordFailure("01012345678");
+        assertThat(user.getCredentialVersion()).isZero();
+    }
+
+    @Test
+    void 실패_횟수를_넘긴_계정은_현재_비밀번호를_확인하지_않고_거절한다() {
+        doThrow(new BusinessException(AuthErrorCode.LOGIN_ATTEMPTS_EXCEEDED))
+                .when(loginAttemptService).checkNotLocked("01012345678");
+
+        assertThatThrownBy(() -> service.changePassword(1L, new PasswordChangeRequest(CURRENT, NEW_PASSWORD, NEW_PASSWORD)))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(AuthErrorCode.LOGIN_ATTEMPTS_EXCEEDED);
+        assertThat(passwordEncoder.matches(CURRENT, user.getPassword())).isTrue();
+        verify(loginAttemptService, never()).recordFailure(anyString());
     }
 
     @Test

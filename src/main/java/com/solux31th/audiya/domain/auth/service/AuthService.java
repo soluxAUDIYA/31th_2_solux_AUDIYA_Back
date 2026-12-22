@@ -128,19 +128,25 @@ public class AuthService {
             throw new BusinessException(AuthErrorCode.PASSWORD_MISMATCH);
         }
 
+        // 행을 잠가서 같은 계정의 재설정과 동시에 실행되지 않게 한다 (검사한 뒤 다른 요청이 바꾼 비밀번호를 덮어쓰지 않는다)
         // access 토큰이 아직 유효해도 탈퇴한 계정이면 거절한다
-        User user = userRepository.findById(userId)
+        User user = userRepository.findByIdForUpdate(userId)
                 .filter(u -> u.getDeletedAt() == null)
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.UNAUTHORIZED));
 
+        // 로그인과 같은 실패 횟수를 쓴다. access 토큰만 가진 사람이 현재 비밀번호를 계속 추측할 수 없게 한다
+        loginAttemptService.checkNotLocked(user.getPhoneNumber());
         if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
+            loginAttemptService.recordFailure(user.getPhoneNumber());
             throw new BusinessException(AuthErrorCode.CURRENT_PASSWORD_MISMATCH);
         }
         if (passwordEncoder.matches(request.newPassword(), user.getPassword())) {
             throw new BusinessException(AuthErrorCode.PASSWORD_SAME_AS_CURRENT);
         }
 
+        // 버전이 올라가서 이전에 발급한 access, refresh 토큰과 재설정 토큰이 모두 무효가 된다
         user.changePassword(passwordEncoder.encode(request.newPassword()));
         tokenService.revokeAllAfterCommit(user.getId());
+        loginAttemptService.clear(user.getPhoneNumber());
     }
 }
