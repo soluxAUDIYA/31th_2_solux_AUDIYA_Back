@@ -6,6 +6,7 @@ import com.solux31th.audiya.global.exception.BusinessException;
 import com.solux31th.audiya.global.exception.CommonErrorCode;
 import com.solux31th.audiya.global.response.ApiResponse;
 import com.solux31th.audiya.global.response.SuccessCode;
+import io.swagger.v3.oas.annotations.Parameter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,6 +26,7 @@ public class ManualSosController {
     @PostMapping("/trips/{tripId}/emergency/sos")
     public ResponseEntity<ApiResponse<EmergencyStateResponse>> request(
             @AuthenticationPrincipal Long userId, @PathVariable Long tripId,
+            @Parameter(required = true)
             @RequestHeader(name = "Idempotency-Key", required = false) String key,
             @RequestBody(required = false) JsonNode body) {
         if (body != null && (!body.isObject() || !body.isEmpty())) {

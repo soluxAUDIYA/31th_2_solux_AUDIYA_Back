@@ -41,7 +41,7 @@ public class ManualSosService {
         // 사건이 아직 없는 경우에도 한 귀가에서 동시에 두 사건이 생기지 않도록 한다.
         Trip trip = entityManager.find(Trip.class, tripId, LockModeType.PESSIMISTIC_WRITE);
         if (trip == null || trip.getDeletedAt() != null || !userId.equals(trip.getUserId())) {
-            throw new BusinessException(CommonErrorCode.NOT_FOUND);
+            throw new BusinessException(EmergencyErrorCode.TRIP_NOT_FOUND);
         }
 
         var saved = logs.findBySourceEventKey(requestKey);

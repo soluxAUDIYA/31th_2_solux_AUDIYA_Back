@@ -57,7 +57,7 @@ class ManualSosControllerTest {
     @BeforeEach
     void setUp() {
         var emergency = new EmergencyService(null, events, logs);
-        var notifications = new SosNotificationService(mock(), null, null, null, logs);
+        var notifications = new SosNotificationService(mock(), null, null, null, logs, Runnable::run);
         var service = new ManualSosService(em, emergency, events, logs, notifications, new JsonMapper());
         mvc = MockMvcBuilders.standaloneSetup(new ManualSosController(service))
                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -92,7 +92,7 @@ class ManualSosControllerTest {
     void hidesOtherOwnersAndDeletedTripsBehindSameNotFoundResponse() throws Exception {
         byte[] missing = mvc.perform(post("/trips/99/emergency/sos").header(HEADER, key))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.code").value("TRIP_NOT_FOUND"))
                 .andReturn().getResponse().getContentAsByteArray();
 
         when(trip.getUserId()).thenReturn(8L);
@@ -118,6 +118,18 @@ class ManualSosControllerTest {
     void rejectsEndedTrip() throws Exception {
         when(trip.getStatus()).thenReturn(TripStatus.COMPLETED);
         mvc.perform(post(URL).header(HEADER, key)).andExpect(status().isConflict());
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void rejectsKeyUsedForAnotherTrip() throws Exception {
+        var saved = mock(EmergencyEventLog.class);
+        when(saved.getDetail()).thenReturn("{\"tripId\":11}");
+        when(logs.findBySourceEventKey("sos:7:" + key)).thenReturn(Optional.of(saved));
+
+        mvc.perform(post(URL).header(HEADER, key))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"));
         verifyNoInteractions(events);
     }
 

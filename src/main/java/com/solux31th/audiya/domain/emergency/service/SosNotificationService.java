@@ -11,6 +11,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +32,7 @@ public class SosNotificationService {
     private final ApplicationEventPublisher publisher;
     private final SmsService sms;
     private final EmergencyEventLogRepository logs;
+    private final TaskExecutor applicationTaskExecutor;
 
     String prepare(Long userId, EmergencyEvent event) {
         var source = contacts.getIfAvailable();
@@ -66,6 +69,15 @@ public class SosNotificationService {
     @TransactionalEventListener
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void dispatch(Dispatch dispatch) {
+        try {
+            applicationTaskExecutor.execute(() -> send(dispatch));
+        } catch (TaskRejectedException ex) {
+            log.warn("SOS 발송 작업 접수 실패. 사건 ID={}", dispatch.eventId());
+            recordResult(dispatch, "FAILED");
+        }
+    }
+
+    private void send(Dispatch dispatch) {
         int sent = 0;
         for (var recipient : dispatch.recipients()) {
             try {
@@ -81,6 +93,10 @@ public class SosNotificationService {
             }
         }
         String result = sent == 0 ? "FAILED" : sent == dispatch.recipients().size() ? "SENT" : "PARTIAL_FAILURE";
+        recordResult(dispatch, result);
+    }
+
+    private void recordResult(Dispatch dispatch, String result) {
         logs.save(EmergencyEventLog.record(dispatch.eventId(), "SMS_" + result, "ESCALATED",
                 "sos-result:" + dispatch.eventId(), Instant.now(), null));
     }
