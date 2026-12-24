@@ -54,4 +54,22 @@ public class EmergencyEvent extends BaseTimeEntity {
 
     @Column(length = 500)
     private String recordingObjectKey;
+
+    public static EmergencyEvent manualSos(Long tripId, Instant now) {
+        EmergencyEvent event = new EmergencyEvent();
+        event.tripId = tripId;
+        event.triggerType = "MANUAL_SOS";
+        event.occurredAt = now;
+        event.escalate(now);
+        return event;
+    }
+
+    public void escalate(Instant now) {
+        if (status == Status.RESOLVED) {
+            throw new IllegalStateException("종료된 사건입니다.");
+        }
+        status = Status.ESCALATED;
+        checkInDeadlineAt = null;
+        escalatedAt = now;
+    }
 }

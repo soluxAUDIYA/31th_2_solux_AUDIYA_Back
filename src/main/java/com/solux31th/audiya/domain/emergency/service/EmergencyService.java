@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -35,18 +36,26 @@ public class EmergencyService {
                 .filter(trip -> trip.getDeletedAt() == null && userId.equals(trip.getUserId()))
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.NOT_FOUND));
 
-        return eventRepository.findFirstByTripIdAndStatusInOrderByIdDesc(
-                        tripId, List.of(Status.WATCH, Status.ESCALATED))
-                .map(this::activeState)
+        return activeEvent(tripId)
+                .map(event -> state(event, null))
                 .orElseGet(() -> EmergencyStateResponse.normal(tripId));
     }
 
-    private EmergencyStateResponse activeState(EmergencyEvent event) {
+    Optional<EmergencyEvent> activeEvent(Long tripId) {
+        return eventRepository.findFirstByTripIdAndStatusInOrderByIdDesc(
+                tripId, List.of(Status.WATCH, Status.ESCALATED));
+    }
+
+    EmergencyStateResponse state(EmergencyEvent event, String manualNotification) {
+        String notification = event.getStatus() == Status.WATCH ? "NOT_REQUESTED" : "UNKNOWN";
         Set<String> triggers = new LinkedHashSet<>();
         triggers.add(event.getTriggerType());
         Instant requestedAt = null;
         String checkInStatus = null;
         for (EmergencyEventLog log : logRepository.findByEmergencyEventIdOrderByOccurredAtAscIdAsc(event.getId())) {
+            if (log.getEventType().startsWith("SMS_")) {
+                notification = log.getEventType().substring(4);
+            }
             switch (log.getEventType()) {
                 case "SCREAM", "KEYWORD_DANGER", "OFF_ROUTE", "STOPPED", "MANUAL_SOS" ->
                         triggers.add(log.getEventType());
@@ -60,9 +69,12 @@ public class EmergencyService {
         }
 
         boolean watching = event.getStatus() == Status.WATCH;
-        // 발송 이력 연동 전에는 사건 격상만으로 문자 접수 여부를 판단할 수 없다.
+        if (manualNotification != null) {
+            triggers.add("MANUAL_SOS");
+            notification = manualNotification;
+        }
         return new EmergencyStateResponse(event.getTripId(), event.getId(), event.getStatus().name(),
                 event.getVersion(), checkInStatus, requestedAt, watching ? event.getCheckInDeadlineAt() : null,
-                Instant.now(), List.copyOf(triggers), watching ? "NOT_REQUESTED" : "UNKNOWN");
+                Instant.now(), List.copyOf(triggers), notification);
     }
 }

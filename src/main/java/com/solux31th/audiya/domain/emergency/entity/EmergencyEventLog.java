@@ -58,4 +58,17 @@ public class EmergencyEventLog {
     private Instant createdAt;
 
     private Long aiDetectionEventId;
+
+    public static EmergencyEventLog record(Long eventId, String type, String previousStatus,
+                                           String key, Instant now, String detail) {
+        EmergencyEventLog log = new EmergencyEventLog();
+        log.emergencyEventId = eventId;
+        log.eventType = type;
+        log.previousStatus = previousStatus;
+        log.newStatus = EmergencyEvent.Status.ESCALATED;
+        log.sourceEventKey = key;
+        log.occurredAt = now;
+        log.detail = detail;
+        return log;
+    }
 }
