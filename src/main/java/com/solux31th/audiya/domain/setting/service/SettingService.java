@@ -42,6 +42,8 @@ public class SettingService {
     phraseValidator.validate(request.sosMessage(), request.safeMessage());
     SafetySetting setting = settingRepository.save(new SafetySetting(user,
       request.sosMessage(), request.safeMessage(), DEFAULT_SENSITIVITY, DEFAULT_SENSITIVITY));
+    // 문구 저장과 온보딩 완료를 같은 트랜잭션에서 반영한다. 실패하면 함께 롤백된다.
+    user.completeOnboarding();
     return new SafetySettingCreateResponse(setting.getId(), setting.isCompleted());
   }
 
