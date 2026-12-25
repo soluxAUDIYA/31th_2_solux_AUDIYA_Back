@@ -35,7 +35,7 @@ public class ContactService {
     ContactCreateRequest request
   ) {
 
-    User user = findUser(userId);
+    User user = findUserForUpdate(userId);
 
     if (contactRepository
       .existsByUserAndPhoneNumberAndDeletedAtIsNull(
@@ -57,9 +57,7 @@ public class ContactService {
       (int) contactCount + 1
     );
 
-    Contact savedContact = contactRepository.save(contact);
-
-    return ContactResponse.from(savedContact);
+    return ContactResponse.from(contactRepository.save(contact));
   }
 
   private User findUser(Long userId) {
@@ -87,6 +85,16 @@ public class ContactService {
       new BusinessException(ContactException.CONTACT_NOT_FOUND)
     );
   }
+  
+  private User findUserForUpdate(Long userId) {
+    if (userId == null) {
+      throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
+    }
+    return userRepository.findActiveByIdForUpdate(userId)
+      .orElseThrow(() -> 
+        new BusinessException(CommonErrorCode.UNAUTHORIZED));
+  }
+
   // 연락처 수정
   @Transactional
   public ContactResponse updateContact(
@@ -94,7 +102,7 @@ public class ContactService {
     Long contactId,
     ContactUpdateRequest request
   ) {
-    User user = findUser(userId);
+    User user = findUserForUpdate(userId);
     Contact contact = findContact(contactId, user);
 
     if (contactRepository.existsByUserAndPhoneNumberAndDeletedAtIsNullAndIdNot(
@@ -116,7 +124,7 @@ public class ContactService {
   // 연락처 삭제
   @Transactional
   public void deleteContact(Long userId, Long contactId) {
-    User user = findUser(userId);
+    User user = findUserForUpdate(userId);
     Contact contact = findContact(contactId, user);
 
     int deletedPriority = contact.getPriority();
@@ -150,7 +158,7 @@ public class ContactService {
     Long contactId,
     ContactPriorityUpdateRequest request
   ) {
-    User user = findUser(userId);
+    User user = findUserForUpdate(userId);
     Contact contact = findContact(contactId, user);
     List<Contact> contacts = contactRepository
       .findAllByUserAndDeletedAtIsNullOrderByPriorityAsc(user);
