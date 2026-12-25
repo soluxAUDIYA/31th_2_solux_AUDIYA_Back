@@ -1,4 +1,75 @@
 package com.solux31th.audiya.domain.emergency.entity;
 
-public class EmergencyEvent {
+import com.solux31th.audiya.global.entity.BaseTimeEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.Instant;
+
+@Getter
+@Entity
+@Table(name = "emergency_event")
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class EmergencyEvent extends BaseTimeEntity {
+
+    public enum Status { WATCH, ESCALATED, RESOLVED }
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "emergency_event_id")
+    private Long id;
+
+    @Column(nullable = false)
+    private Long tripId;
+
+    @Column(nullable = false, length = 30)
+    private String triggerType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private Status status;
+
+    @Version
+    private Long version;
+
+    @Column(nullable = false)
+    private Instant occurredAt;
+
+    private Instant checkInDeadlineAt;
+    private Instant escalatedAt;
+    private Instant resolvedAt;
+
+    @Column(length = 30)
+    private String resolutionReason;
+
+    @Column(length = 500)
+    private String recordingObjectKey;
+
+    public static EmergencyEvent manualSos(Long tripId, Instant now) {
+        EmergencyEvent event = new EmergencyEvent();
+        event.tripId = tripId;
+        event.triggerType = "MANUAL_SOS";
+        event.occurredAt = now;
+        event.escalate(now);
+        return event;
+    }
+
+    public void escalate(Instant now) {
+        if (status == Status.RESOLVED) {
+            throw new IllegalStateException("종료된 사건입니다.");
+        }
+        status = Status.ESCALATED;
+        checkInDeadlineAt = null;
+        escalatedAt = now;
+    }
 }
