@@ -5,6 +5,7 @@ import com.solux31th.audiya.global.exception.BusinessException;
 import java.text.Normalizer;
 import java.util.Locale;
 import org.springframework.stereotype.Component;
+import java.util.regex.Pattern;
 
 /** 문구 등록 전 문자 기반 검사 */
 @Component
@@ -15,12 +16,18 @@ public class SafetyPhraseValidator {
   // 정규화 후 두 문구 모두 3자 이하이고, 한 번의 추가/삭제/교체로 같아지면 차단함
   private static final int SHORT_PHRASE_MAX_LENGTH = 3;
 
+  private static final Pattern LETTER_OR_NUMBER = Pattern.compile("[\\p{L}\\p{N}]");
+
   public void validate(String sosMessage, String safeMessage) {
     String sos = normalize(sosMessage);
     String safe = normalize(safeMessage);
-    if (sos.isEmpty() || safe.isEmpty()) {
-      throw new BusinessException(SettingException.INVALID_SAFETY_PHRASE);
-    }
+    
+    if (!LETTER_OR_NUMBER.matcher(sos).find()
+      || !LETTER_OR_NUMBER.matcher(safe).find()) {
+    throw new BusinessException(
+      SettingException.INVALID_SAFETY_PHRASE
+    );
+  }
 
     // 자모 분해 전 코드 포인트 수로 길이를 판단. 음절당 1자.
     int sosLength = sos.codePointCount(0, sos.length());

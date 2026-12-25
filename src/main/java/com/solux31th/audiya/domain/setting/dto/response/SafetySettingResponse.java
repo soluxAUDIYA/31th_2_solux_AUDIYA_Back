@@ -1,15 +1,14 @@
 package com.solux31th.audiya.domain.setting.dto.response;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.solux31th.audiya.domain.setting.entity.SafetySetting;
 
 public record SafetySettingResponse(
-  @JsonProperty("safety_setting_id") Long safetySettingId,
-  @JsonProperty("sos_message") String sosMessage,
-  @JsonProperty("safe_message") String safeMessage,
-  @JsonProperty("scream_sensitivity") int screamSensitivity,
-  @JsonProperty("anomaly_sensitivity") int anomalySensitivity,
-  @JsonProperty("is_completed") boolean completed
+  Long safetySettingId,
+  String sosMessage,
+  String safeMessage,
+  int screamSensitivity,
+  int anomalySensitivity,
+  boolean isCompleted
 ) {
   public static SafetySettingResponse from(SafetySetting setting) {
     return new SafetySettingResponse(setting.getId(), setting.getSosMessage(),
