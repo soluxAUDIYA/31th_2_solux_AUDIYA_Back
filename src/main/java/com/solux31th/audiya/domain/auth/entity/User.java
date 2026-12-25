@@ -67,4 +67,9 @@ public class User extends BaseTimeEntity {
         this.passwordChangedAt = LocalDateTime.now();
         this.credentialVersion++;
     }
+
+    // 안전 문구 최초 등록이 완료되면 호출한다.
+    public void completeOnboarding() {
+        this.onboardingCompleted = true;
+    }
 }
