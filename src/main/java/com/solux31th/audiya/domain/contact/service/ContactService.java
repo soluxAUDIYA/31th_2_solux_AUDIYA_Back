@@ -37,6 +37,14 @@ public class ContactService {
 
     User user = findUser(userId);
 
+    if (contactRepository
+      .existsByUserAndPhoneNumberAndDeletedAtIsNull(
+        user,
+        request.phoneNumber()
+      )) {
+    throw new BusinessException(ContactException.CONTACT_PHONE_DUPLICATED);
+  }
+
     long contactCount = contactRepository.countByUserAndDeletedAtIsNull(user);
     if (contactCount >= MAX_CONTACTS) {
       throw new BusinessException(ContactException.CONTACT_LIMIT_EXCEEDED);
@@ -88,6 +96,14 @@ public class ContactService {
   ) {
     User user = findUser(userId);
     Contact contact = findContact(contactId, user);
+
+    if (contactRepository.existsByUserAndPhoneNumberAndDeletedAtIsNullAndIdNot(
+      user,
+      request.phoneNumber(),
+      contactId
+    )) {
+      throw new BusinessException(ContactException.CONTACT_PHONE_DUPLICATED);
+    }
 
     contact.updateContact(
       request.name(),

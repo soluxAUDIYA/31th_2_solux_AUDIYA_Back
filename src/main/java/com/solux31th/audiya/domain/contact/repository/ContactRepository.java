@@ -17,4 +17,15 @@ public interface ContactRepository extends JpaRepository<Contact, Long> {
     Long id,
     User user
   );
+
+   boolean existsByUserAndPhoneNumberAndDeletedAtIsNull(
+    User user,
+    String phoneNumber
+   );
+
+   boolean existsByUserAndPhoneNumberAndDeletedAtIsNullAndIdNot(
+    User user,
+    String phoneNumber,
+    Long id
+   );
 }

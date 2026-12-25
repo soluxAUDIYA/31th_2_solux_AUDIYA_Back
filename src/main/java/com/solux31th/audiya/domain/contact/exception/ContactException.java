@@ -17,6 +17,10 @@ public enum ContactException implements ErrorCode {
     HttpStatus.BAD_REQUEST,
     "비상연락처는 최대 10개까지 등록할 수 있습니다."
   ),
+  CONTACT_PHONE_DUPLICATED(
+    HttpStatus.CONFLICT,
+    "이미 등록된 전화번호입니다."
+  ),
   INVALID_CONTACT_PRIORITY(
     HttpStatus.BAD_REQUEST,
     "현재 연락처 개수 범위 안의 우선순위를 지정해주세요."
