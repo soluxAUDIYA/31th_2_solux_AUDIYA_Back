@@ -34,6 +34,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // 로그인한 사용자만 호출할 수 있는 인증 API
                         .requestMatchers("/auth/logout", "/auth/password").authenticated()
+                        .requestMatchers("/personas", "/personas/**").authenticated()
+                        .requestMatchers("/favorite-places", "/favorite-places/**").authenticated()
                         // 나머지 인증 API (가입, 로그인, 재발급, 비밀번호 재설정)와 Swagger는 누구나 호출
                         .requestMatchers("/auth/**").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
