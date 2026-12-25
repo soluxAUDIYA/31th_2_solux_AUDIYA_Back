@@ -3,7 +3,9 @@ package com.solux31th.audiya.domain.auth.service;
 import com.solux31th.audiya.domain.auth.dto.request.PhoneVerificationConfirmRequest;
 import com.solux31th.audiya.domain.auth.dto.request.PhoneVerificationRequest;
 import com.solux31th.audiya.domain.auth.dto.response.PhoneVerificationSendResponse;
+import com.solux31th.audiya.domain.auth.dto.response.ResetTokenResponse;
 import com.solux31th.audiya.domain.auth.dto.response.VerificationTokenResponse;
+import com.solux31th.audiya.domain.auth.entity.User;
 import com.solux31th.audiya.domain.auth.exception.AuthErrorCode;
 import com.solux31th.audiya.domain.auth.redis.RedisKey;
 import com.solux31th.audiya.domain.auth.repository.UserRepository;
@@ -15,6 +17,7 @@ import com.solux31th.audiya.global.sms.SmsSendResult;
 import com.solux31th.audiya.global.sms.SmsService;
 import com.solux31th.audiya.global.util.CryptoUtil;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -23,15 +26,19 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
-// 가입 전화번호 인증 (인증번호 발송, 확인)
+// 전화번호 인증 (가입, 비밀번호 재설정의 인증번호 발송, 확인)
 // Redis 저장 구조
-// - 인증번호: Hash {code: 해시, fails: 실패 횟수}, 3분
-// - 재전송 잠금: 30초
-// - 번호별 일일 발송 횟수: 24시간
-// - IP별 요청 횟수: 1시간
-// - 인증 완료 토큰: 키는 토큰 해시, 값은 인증된 전화번호, 30분
+// - 인증번호: Hash {code: 해시, fails: 실패 횟수}, 3분 (용도별로 키가 다르다)
+// - 재전송 잠금: 30초 (용도별)
+// - 번호별 일일 발송 횟수: 24시간 (용도 구분 없이 합산)
+// - IP별 요청 횟수: 1시간 (용도 구분 없이 합산)
+// - 가입 인증 완료 토큰: 키는 토큰 해시, 값은 인증된 전화번호, 30분
+// - 비밀번호 재설정 토큰: 키는 토큰 해시, 값은 "userId:비밀번호 버전", 10분, 1회용
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PhoneVerificationService {
@@ -41,6 +48,7 @@ public class PhoneVerificationService {
     private static final Duration DAILY_WINDOW = Duration.ofHours(24);
     private static final Duration IP_WINDOW = Duration.ofHours(1);
     private static final Duration VERIFIED_TOKEN_TTL = Duration.ofMinutes(30);
+    private static final Duration RESET_TOKEN_TTL = Duration.ofMinutes(10);
     private static final int DAILY_LIMIT = 10;
     private static final int IP_LIMIT = 20;
     private static final int MAX_FAILS = 5;
@@ -49,6 +57,7 @@ public class PhoneVerificationService {
     private static final String FIELD_FAILS = "fails";
 
     // 확인 스크립트 결과 코드
+    private static final long RESULT_SUCCESS = 0;
     private static final long RESULT_EXPIRED = 1;
     private static final long RESULT_MISMATCH = 2;
     private static final long RESULT_EXCEEDED = 3;
@@ -61,6 +70,16 @@ public class PhoneVerificationService {
                 redis.call('PEXPIRE', KEYS[1], ARGV[1])
             end
             return count
+            """, Long.class);
+
+    // 저장된 인증번호가 이 발송에서 저장한 값일 때만 지운다 (확인과 삭제를 한 번에 처리한다)
+    // 발송이 늦어지는 사이 재전송으로 새 인증번호가 저장됐다면, 늦게 실패한 이전 발송이 그 값을 지우지 않게 한다
+    // KEYS[1]: 인증번호 키, ARGV[1]: 이 발송에서 저장한 인증번호 해시
+    private static final RedisScript<Long> DELETE_IF_SAME_CODE_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('HGET', KEYS[1], 'code') == ARGV[1] then
+                return redis.call('DEL', KEYS[1])
+            end
+            return 0
             """, Long.class);
 
     // 인증번호 확인을 Redis에서 한 번에 처리한다 (존재 확인, 횟수 확인, 비교, 삭제)
@@ -88,6 +107,30 @@ public class PhoneVerificationService {
             return 2
             """, Long.class);
 
+    // 인증번호 용도별 키와 문자 내용
+    // hideRegistration: 가입 여부를 숨기는 용도. 발송 실패와 인증 실패를 가입되지 않은 번호와 같은 응답으로 돌려준다
+    private enum Purpose {
+        SIGNUP(SmsMessageType.SIGNUP_OTP, RedisKey::signupOtp, RedisKey::signupResend,
+                "[어디야] 인증번호는 %s입니다. 3분 안에 입력해 주세요.", false),
+        PASSWORD_RESET(SmsMessageType.PASSWORD_RESET_OTP, RedisKey::resetOtp, RedisKey::resetResend,
+                "[어디야] 비밀번호 재설정 인증번호는 %s입니다. 3분 안에 입력해 주세요.", true);
+
+        private final SmsMessageType messageType;
+        private final Function<String, String> otpKey;
+        private final Function<String, String> resendKey;
+        private final String messageFormat;
+        private final boolean hideRegistration;
+
+        Purpose(SmsMessageType messageType, Function<String, String> otpKey,
+                Function<String, String> resendKey, String messageFormat, boolean hideRegistration) {
+            this.messageType = messageType;
+            this.otpKey = otpKey;
+            this.resendKey = resendKey;
+            this.messageFormat = messageFormat;
+            this.hideRegistration = hideRegistration;
+        }
+    }
+
     private final SmsService smsService;
     private final UserRepository userRepository;
     private final StringRedisTemplate redis;
@@ -95,19 +138,76 @@ public class PhoneVerificationService {
     // 가입 인증번호 발송
     public PhoneVerificationSendResponse sendSignupCode(PhoneVerificationRequest request, String clientIp) {
         String phone = request.phoneNumber();
-
-        // IP별 요청 횟수 제한: 번호를 바꿔가며 요청하는 대량 발송을 막는다
-        if (incrementWithExpire(RedisKey.smsIp(clientIp), IP_WINDOW) > IP_LIMIT) {
-            throw new BusinessException(CommonErrorCode.TOO_MANY_REQUESTS);
-        }
+        checkIpLimit(clientIp);
 
         // 이미 가입된 번호는 거절
         if (userRepository.existsByPhoneNumber(phone)) {
             throw new BusinessException(AuthErrorCode.PHONE_ALREADY_REGISTERED);
         }
 
+        return sendCode(phone, Purpose.SIGNUP, true);
+    }
+
+    // 가입 인증번호 확인 -> 인증 완료 토큰 발급
+    public VerificationTokenResponse confirmSignupCode(PhoneVerificationConfirmRequest request) {
+        String phone = request.phoneNumber();
+        verifyCode(Purpose.SIGNUP, phone, request.code());
+
+        // 여기까지 오면 인증번호가 맞고 이미 삭제된 상태이며, 이 요청만 도달한다
+        // 인증 완료 토큰은 이 전화번호에 묶어서 저장한다 (원문 대신 해시를 키로 사용)
+        String token = CryptoUtil.randomToken();
+        redis.opsForValue().set(RedisKey.signupVerified(CryptoUtil.sha256Hex(token)), phone, VERIFIED_TOKEN_TTL);
+
+        return new VerificationTokenResponse(token, (int) VERIFIED_TOKEN_TTL.toSeconds());
+    }
+
+    // 비밀번호 재설정 인증번호 발송
+    // 가입되지 않은 번호(탈퇴 포함)도 같은 성공 응답을 주고 문자만 보내지 않는다 (가입 여부를 알아낼 수 없게 한다)
+    // 요청 횟수 제한과 재전송 잠금도 똑같이 적용해서, 429 응답 여부로도 가입 여부가 드러나지 않게 한다
+    public PhoneVerificationSendResponse sendPasswordResetCode(PhoneVerificationRequest request, String clientIp) {
+        String phone = request.phoneNumber();
+        checkIpLimit(clientIp);
+
+        boolean registered = userRepository.findByPhoneNumberAndDeletedAtIsNull(phone).isPresent();
+        return sendCode(phone, Purpose.PASSWORD_RESET, registered);
+    }
+
+    // 비밀번호 재설정 인증번호 확인 -> 재설정 토큰 발급
+    // 만료, 불일치, 횟수 초과를 모두 RESET_CODE_INVALID로 응답한다
+    // 가입되지 않은 번호는 저장된 인증번호가 없어서 항상 실패하므로, 실패 원인이 다르면 가입 여부가 드러난다
+    // 실패 횟수 제한은 내부에서 그대로 적용된다
+    public ResetTokenResponse confirmPasswordResetCode(PhoneVerificationConfirmRequest request) {
+        String phone = request.phoneNumber();
+        verifyCode(Purpose.PASSWORD_RESET, phone, request.code());
+
+        // 발송 이후에 탈퇴한 경우도 가입되지 않은 번호와 같은 응답을 준다
+        Optional<User> user = userRepository.findByPhoneNumberAndDeletedAtIsNull(phone);
+        if (user.isEmpty()) {
+            throw new BusinessException(AuthErrorCode.RESET_CODE_INVALID);
+        }
+
+        // 재설정 토큰은 userId와 지금 비밀번호 버전에 묶어서 저장한다 (원문 대신 해시를 키로 사용)
+        // 이 토큰이나 다른 토큰으로 비밀번호가 바뀌면 버전이 달라져서, 남은 재설정 토큰은 모두 쓸 수 없다
+        String token = CryptoUtil.randomToken();
+        redis.opsForValue().set(RedisKey.resetToken(CryptoUtil.sha256Hex(token)),
+                PasswordResetService.ResetTokenValue.format(user.get().getId(), user.get().getCredentialVersion()),
+                RESET_TOKEN_TTL);
+
+        return new ResetTokenResponse(token, (int) RESET_TOKEN_TTL.toSeconds());
+    }
+
+    // IP별 요청 횟수 제한: 번호를 바꿔가며 요청하는 대량 발송을 막는다
+    private void checkIpLimit(String clientIp) {
+        if (incrementWithExpire(RedisKey.smsIp(clientIp), IP_WINDOW) > IP_LIMIT) {
+            throw new BusinessException(CommonErrorCode.TOO_MANY_REQUESTS);
+        }
+    }
+
+    // 재전송 잠금과 일일 한도를 확인한 뒤 인증번호를 저장하고 문자를 보낸다
+    // deliver가 false면 잠금과 횟수만 적용하고 인증번호 저장과 발송은 하지 않는다
+    private PhoneVerificationSendResponse sendCode(String phone, Purpose purpose, boolean deliver) {
         // 재전송 잠금: 이미 있으면 30초가 지나지 않은 것
-        String resendKey = RedisKey.signupResend(phone);
+        String resendKey = purpose.resendKey.apply(phone);
         Boolean locked = redis.opsForValue().setIfAbsent(resendKey, "1", RESEND_INTERVAL);
         if (!Boolean.TRUE.equals(locked)) {
             throw new BusinessException(AuthErrorCode.SMS_RESEND_TOO_SOON);
@@ -121,43 +221,72 @@ public class PhoneVerificationService {
             throw new BusinessException(CommonErrorCode.TOO_MANY_REQUESTS);
         }
 
+        PhoneVerificationSendResponse response =
+                new PhoneVerificationSendResponse((int) CODE_TTL.toSeconds(), (int) RESEND_INTERVAL.toSeconds());
+        if (!deliver) {
+            return response;
+        }
+
         // 인증번호와 실패 횟수를 한 번에 저장한다 (기존 값은 덮어쓴다)
-        String otpKey = RedisKey.signupOtp(phone);
+        String otpKey = purpose.otpKey.apply(phone);
         String code = CryptoUtil.randomCode6();
+        String codeHash = hashCode(phone, code);
         redis.opsForHash().putAll(otpKey, Map.of(
-                FIELD_CODE, hashCode(phone, code),
+                FIELD_CODE, codeHash,
                 FIELD_FAILS, "0"));
         redis.expire(otpKey, CODE_TTL);
 
         // 재전송은 새 요청이므로 requestKey를 매번 새로 만든다
-        SmsSendResult result = smsService.send(SmsSendRequest.of(
-                phone,
-                SmsMessageType.SIGNUP_OTP,
-                "[어디야] 인증번호는 " + code + "입니다. 3분 안에 입력해 주세요.",
-                SmsMessageType.SIGNUP_OTP.name() + ":" + UUID.randomUUID()));
+        SmsSendResult result;
+        try {
+            result = smsService.send(SmsSendRequest.of(
+                    phone,
+                    purpose.messageType,
+                    purpose.messageFormat.formatted(code),
+                    purpose.messageType.name() + ":" + UUID.randomUUID()));
+        } catch (RuntimeException e) {
+            // 문자 이력 저장 등에서 예외가 나도, 가입 여부를 숨기는 용도에서는 가입되지 않은 번호와 같은 응답을 준다
+            // 다른 용도는 기존처럼 예외를 그대로 던진다
+            if (!purpose.hideRegistration) {
+                throw e;
+            }
+            deleteIfSameCode(otpKey, codeHash);
+            log.warn("인증번호 문자 발송 중 오류가 발생했습니다. type={}", purpose.messageType, e);
+            return response;
+        }
 
-        // 발송에 실패하면 저장한 값과 잠금을 지우고, 확보한 횟수를 돌려놓는다
         if (!result.success()) {
-            redis.delete(otpKey);
+            deleteIfSameCode(otpKey, codeHash);
+
+            // 가입 여부를 숨기는 용도에서는 가입되지 않은 번호와 똑같이 보이도록 성공 응답을 주고, 잠금과 횟수도 그대로 둔다
+            if (purpose.hideRegistration) {
+                log.warn("인증번호 문자 발송에 실패했습니다. type={}", purpose.messageType);
+                return response;
+            }
+
+            // 발송에 실패하면 잠금을 지우고, 확보한 횟수를 돌려놓는다
             redis.delete(resendKey);
             redis.opsForValue().decrement(dailyKey);
             throw new BusinessException(AuthErrorCode.SMS_SEND_FAILED);
         }
 
-        return new PhoneVerificationSendResponse((int) CODE_TTL.toSeconds(), (int) RESEND_INTERVAL.toSeconds());
+        return response;
     }
 
-    // 가입 인증번호 확인 -> 인증 완료 토큰 발급
-    public VerificationTokenResponse confirmSignupCode(PhoneVerificationConfirmRequest request) {
-        String phone = request.phoneNumber();
-
-        // 존재 확인, 횟수 확인, 비교, 삭제를 Redis에서 한 번에 처리한다 (동시 요청이 중간에 끼어들 수 없다)
+    // 존재 확인, 횟수 확인, 비교, 삭제를 Redis에서 한 번에 처리한다 (동시 요청이 중간에 끼어들 수 없다)
+    private void verifyCode(Purpose purpose, String phone, String code) {
         Long result = redis.execute(
                 VERIFY_SCRIPT,
-                List.of(RedisKey.signupOtp(phone)),
-                hashCode(phone, request.code()),
+                List.of(purpose.otpKey.apply(phone)),
+                hashCode(phone, code),
                 String.valueOf(MAX_FAILS));
 
+        if (result != null && result == RESULT_SUCCESS) {
+            return;
+        }
+        if (purpose.hideRegistration) {
+            throw new BusinessException(AuthErrorCode.RESET_CODE_INVALID);
+        }
         if (result == null || result == RESULT_EXPIRED) {
             throw new BusinessException(AuthErrorCode.CODE_EXPIRED);
         }
@@ -167,13 +296,10 @@ public class PhoneVerificationService {
         if (result == RESULT_EXCEEDED) {
             throw new BusinessException(AuthErrorCode.CODE_ATTEMPTS_EXCEEDED);
         }
+    }
 
-        // 여기까지 오면 인증번호가 맞고 이미 삭제된 상태이며, 이 요청만 도달한다
-        // 인증 완료 토큰은 이 전화번호에 묶어서 저장한다 (원문 대신 해시를 키로 사용)
-        String token = CryptoUtil.randomToken();
-        redis.opsForValue().set(RedisKey.signupVerified(CryptoUtil.sha256Hex(token)), phone, VERIFIED_TOKEN_TTL);
-
-        return new VerificationTokenResponse(token, (int) VERIFIED_TOKEN_TTL.toSeconds());
+    private void deleteIfSameCode(String otpKey, String codeHash) {
+        redis.execute(DELETE_IF_SAME_CODE_SCRIPT, List.of(otpKey), codeHash);
     }
 
     // 6자리 숫자는 해시만으로는 약해서 전화번호를 섞어 저장하고, 실패 횟수 제한으로 보완한다
