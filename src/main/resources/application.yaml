@@ -38,6 +38,11 @@ app:
   tmap:
     base-url: https://apis.openapi.sk.com
     app-key: ${TMAP_APP_KEY:}
+  route:
+    map:
+      # 지도: 이 반경 안의 시설은 하나씩, 바깥(최대 500m)은 격자로 묶어서 내려준다
+      detail-radius-m: 300
+      cluster-cell-m: 100
 #   internal:
 #     api-key: ${INTERNAL_API_KEY}
 #   ai-server:
