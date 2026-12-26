@@ -15,6 +15,17 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // 탈퇴하지 않은 계정을 전화번호로 조회
     Optional<User> findByPhoneNumberAndDeletedAtIsNull(String phoneNumber);
 
+    // 연락처 변경용: 탈퇴하지 않은 유저 행 잠금
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+       select u from User u
+       where u.id = :userId
+        and u.deletedAt is null
+       """)
+    Optional<User> findActiveByIdForUpdate(
+      @Param("userId") Long userId
+    );
+}
     // 비밀번호 변경, 재설정용. 행을 잠가서 같은 계정의 변경 요청이 동시에 와도 하나씩 처리한다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
