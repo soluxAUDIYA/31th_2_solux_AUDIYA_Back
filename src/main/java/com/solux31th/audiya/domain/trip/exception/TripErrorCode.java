@@ -10,7 +10,12 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public enum TripErrorCode implements ErrorCode {
 
-    TRIP_ALREADY_IN_PROGRESS(HttpStatus.CONFLICT, "이미 진행 중인 귀가가 있습니다.");
+    TRIP_ALREADY_IN_PROGRESS(HttpStatus.CONFLICT, "이미 진행 중인 귀가가 있습니다."),
+    TRIP_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 귀가입니다."),
+    TRIP_ACCESS_DENIED(HttpStatus.FORBIDDEN, "본인의 귀가가 아닙니다."),
+    TRIP_NOT_READY(HttpStatus.BAD_REQUEST, "시작 전(READY) 상태의 귀가가 아닙니다."),
+    TRIP_NOT_IN_PROGRESS(HttpStatus.BAD_REQUEST, "진행 중인 귀가가 아닙니다."),
+    TRIP_ALREADY_ENDED(HttpStatus.BAD_REQUEST, "이미 종료된 귀가입니다.");
 
     private final HttpStatus status;
     private final String message;

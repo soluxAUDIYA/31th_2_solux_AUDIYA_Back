@@ -34,6 +34,10 @@ management:
 app:
   jwt:
     secret: ${JWT_SECRET}
+  # TMAP (SK open API). 키는 환경변수로만 넣는다
+  tmap:
+    base-url: https://apis.openapi.sk.com
+    app-key: ${TMAP_APP_KEY:}
 #   internal:
 #     api-key: ${INTERNAL_API_KEY}
 #   ai-server:

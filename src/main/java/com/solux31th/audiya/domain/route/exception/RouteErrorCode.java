@@ -5,11 +5,16 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 
-// route 도메인 오류 코드. 기능 구현 시 상수를 추가한다.
+// route 도메인 오류 코드
 @Getter
 @RequiredArgsConstructor
 public enum RouteErrorCode implements ErrorCode {
-    ;
+
+    MAP_API_ERROR(HttpStatus.BAD_GATEWAY, "지도 API 호출에 실패했습니다. 잠시 후 다시 시도해 주세요."),
+    SEARCH_HISTORY_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 검색 기록입니다."),
+    SEARCH_HISTORY_ACCESS_DENIED(HttpStatus.FORBIDDEN, "본인의 검색 기록이 아닙니다."),
+    USER_PLACE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 저장 장소입니다."),
+    USER_PLACE_ACCESS_DENIED(HttpStatus.FORBIDDEN, "본인의 저장 장소가 아닙니다.");
 
     private final HttpStatus status;
     private final String message;
