@@ -14,26 +14,25 @@ class RiskEventTest {
     private final Instant now = Instant.parse("2026-11-08T12:35:00Z");
 
     @Test
-    void countdownStartsOnlyAfterNoResponseAndCannotBeExtended() {
-        var event = EmergencyEvent.watch(12L, "OFF_ROUTE", now);
-        assertThat(event.getCheckInDeadlineAt()).isNull();
-        assertThat(event.startCountdown(now.plusSeconds(4))).isTrue();
-        assertThat(event.startCountdown(now.plusSeconds(9))).isFalse();
-        assertThat(event.due(now.plusSeconds(13))).isFalse();
-        assertThat(event.due(now.plusSeconds(14))).isTrue();
-        event.escalate(now.plusSeconds(14));
-        assertThat(event.startCountdown(now.plusSeconds(15))).isFalse();
-        assertThat(event.due(now.plusSeconds(16))).isFalse();
+    void countdownUsesServerReceiptTimeAndConfiguredWait() {
+        var event = EmergencyEvent.watch(12L, "OFF_ROUTE", now.minusSeconds(60), now, 15);
+        assertThat(event.countdownStartsAt()).isEqualTo(now.plusSeconds(15));
+        assertThat(event.due(now.plusSeconds(25).minusNanos(1))).isFalse();
+        assertThat(event.due(now.plusSeconds(25))).isTrue();
+        event.escalate(now.plusSeconds(25));
+        assertThat(event.due(now.plusSeconds(26))).isFalse();
+
+        var shorter = EmergencyEvent.watch(12L, "STOPPED", now, now, 3);
+        assertThat(shorter.countdownStartsAt()).isEqualTo(now.plusSeconds(3));
+        assertThat(shorter.getCheckInDeadlineAt()).isEqualTo(now.plusSeconds(13));
     }
 
     @Test
     void endedTripCannotEscalate() {
-        var event = EmergencyEvent.watch(12L, "STOPPED", now);
-        event.startCountdown(now);
+        var event = EmergencyEvent.watch(12L, "STOPPED", now, now, 15);
         event.endWithTrip(now.plusSeconds(5));
         assertThat(event.getStatus()).isEqualTo(EmergencyEvent.Status.RESOLVED);
-        assertThat(event.due(now.plusSeconds(10))).isFalse();
-        assertThat(event.startCountdown(now.plusSeconds(20))).isFalse();
+        assertThat(event.due(now.plusSeconds(25))).isFalse();
     }
 
     @Test

@@ -20,8 +20,9 @@ public class EmergencyDeadlineScheduler {
 
     @Scheduled(fixedDelay = 1000, initialDelay = 1000)
     public void processDeadlines() {
-        var due = events.findByStatusAndCheckInDeadlineAtLessThanEqualOrderByCheckInDeadlineAtAsc(
-                EmergencyEvent.Status.WATCH, Instant.now());
+        Instant now = Instant.now();
+        var due = events.findPendingDeadlines(EmergencyEvent.Status.WATCH, now,
+                now.plusSeconds(EmergencyEvent.COUNTDOWN_SECONDS));
         for (var event : due) {
             try {
                 service.expire(event.getTripId(), event.getId());

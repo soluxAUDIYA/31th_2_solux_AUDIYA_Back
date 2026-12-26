@@ -5,16 +5,17 @@ import com.solux31th.audiya.domain.emergency.dto.RiskEventResponse;
 import com.solux31th.audiya.domain.emergency.entity.EmergencyEvent;
 import com.solux31th.audiya.domain.emergency.entity.EmergencyEventLog;
 import com.solux31th.audiya.domain.emergency.entity.RiskEventReceipt;
+import com.solux31th.audiya.domain.emergency.exception.EmergencyErrorCode;
 import com.solux31th.audiya.domain.emergency.repository.EmergencyEventLogRepository;
 import com.solux31th.audiya.domain.emergency.repository.EmergencyEventRepository;
 import com.solux31th.audiya.domain.emergency.repository.RiskEventReceiptRepository;
 import com.solux31th.audiya.domain.trip.entity.Trip;
 import com.solux31th.audiya.domain.trip.entity.TripStatus;
 import com.solux31th.audiya.global.exception.BusinessException;
-import com.solux31th.audiya.global.exception.CommonErrorCode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -32,12 +33,21 @@ public class RiskEventService {
     private final RiskEventReceiptRepository receipts;
     private final SosNotificationService notifications;
     private final ObjectMapper mapper;
+    private int initialWaitSeconds;
+
+    @Value("${app.emergency.initial-wait-seconds:15}")
+    void setInitialWaitSeconds(int seconds) {
+        if (seconds <= 0) {
+            throw new IllegalArgumentException("최초 응답 대기 시간은 0초보다 길어야 합니다.");
+        }
+        initialWaitSeconds = seconds;
+    }
 
     @Transactional
     public RiskEventResponse receive(Long tripId, RiskEventRequest request) {
         Trip trip = em.find(Trip.class, tripId, LockModeType.PESSIMISTIC_WRITE);
         if (trip == null || trip.getDeletedAt() != null) {
-            throw new BusinessException(CommonErrorCode.NOT_FOUND);
+            throw new BusinessException(EmergencyErrorCode.TRIP_NOT_FOUND);
         }
         String payload = mapper.writeValueAsString(request);
         var previous = receipts.findByEventId(request.eventId());
@@ -50,7 +60,7 @@ public class RiskEventService {
         if (active(trip)) {
             var current = emergency.activeEvent(tripId);
             event = current.orElseGet(() -> events.save(EmergencyEvent.watch(
-                    tripId, request.type(), request.occurredAt())));
+                    tripId, request.type(), request.occurredAt(), now, initialWaitSeconds)));
             String before = current.isEmpty() ? "NORMAL" : event.getStatus().name();
             logs.save(EmergencyEventLog.record(event.getId(), request.type(), before, event.getStatus(),
                     "risk:" + request.eventId(), request.occurredAt(), payload));
@@ -67,37 +77,28 @@ public class RiskEventService {
                 .map(saved -> saved.replay(tripId, mapper.writeValueAsString(request)));
     }
 
-    // 위험 감지와 구분해 AI 안전 확인에서 무응답이 확정된 시점에 호출한다.
-    @Transactional
-    public void startCountdown(Long tripId, Long eventId) {
-        Trip trip = em.find(Trip.class, tripId, LockModeType.PESSIMISTIC_WRITE);
-        if (!active(trip)) {
-            return;
-        }
-        var current = emergency.activeEvent(tripId);
-        if (current.isEmpty() || !current.get().getId().equals(eventId)) {
-            return;
-        }
-        EmergencyEvent event = current.get();
-        Instant now = Instant.now();
-        if (event.startCountdown(now)) {
-            logs.save(EmergencyEventLog.record(eventId, "NO_RESPONSE", "WATCH", event.getStatus(),
-                    "no-response:" + eventId, now, null));
-        }
-    }
-
     @Transactional
     public void expire(Long tripId, Long eventId) {
         Trip trip = em.find(Trip.class, tripId, LockModeType.PESSIMISTIC_WRITE);
         EmergencyEvent event = events.findById(eventId).orElse(null);
         Instant now = Instant.now();
-        if (event == null || !tripId.equals(event.getTripId()) || !event.due(now)) {
+        if (event == null || !tripId.equals(event.getTripId()) || event.getStatus() != EmergencyEvent.Status.WATCH
+                || event.getCheckInDeadlineAt() == null || now.isBefore(event.countdownStartsAt())) {
             return;
         }
         if (!active(trip)) {
             event.endWithTrip(now);
             logs.save(EmergencyEventLog.record(eventId, "TRIP_END", "WATCH", event.getStatus(),
                     "trip-end:" + eventId, now, null));
+            return;
+        }
+        // 스케줄러가 늦게 실행돼도 최초 접수 시 정한 최종 마감은 연장하지 않는다.
+        String key = "no-response:" + eventId;
+        if (logs.findBySourceEventKey(key).isEmpty()) {
+            logs.save(EmergencyEventLog.record(eventId, "NO_RESPONSE", "WATCH", event.getStatus(),
+                    key, event.countdownStartsAt(), null));
+        }
+        if (!event.due(now)) {
             return;
         }
         event.escalate(now);
