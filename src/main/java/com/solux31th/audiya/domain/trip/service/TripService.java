@@ -3,19 +3,35 @@ package com.solux31th.audiya.domain.trip.service;
 import com.solux31th.audiya.domain.route.entity.Route;
 import com.solux31th.audiya.domain.route.repository.RouteRepository;
 import com.solux31th.audiya.domain.trip.dto.request.TripCreateRequest;
+import com.solux31th.audiya.domain.trip.dto.request.TripEndRequest;
 import com.solux31th.audiya.domain.trip.dto.response.CurrentTripResponse;
 import com.solux31th.audiya.domain.trip.dto.response.TripCreateResponse;
+import com.solux31th.audiya.domain.trip.dto.response.TripDetailResponse;
+import com.solux31th.audiya.domain.trip.dto.response.TripEndResponse;
+import com.solux31th.audiya.domain.trip.dto.response.TripListResponse;
+import com.solux31th.audiya.domain.trip.dto.response.TripStartResponse;
 import com.solux31th.audiya.domain.trip.entity.Trip;
+import com.solux31th.audiya.domain.trip.entity.TripEndType;
+import com.solux31th.audiya.domain.trip.entity.TripReport;
 import com.solux31th.audiya.domain.trip.entity.TripStatus;
 import com.solux31th.audiya.domain.trip.exception.TripErrorCode;
+import com.solux31th.audiya.domain.trip.repository.TripReportRepository;
 import com.solux31th.audiya.domain.trip.repository.TripRepository;
 import com.solux31th.audiya.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -25,8 +41,11 @@ public class TripService {
     // 진행 중으로 보는 상태. 사용자당 이 상태의 귀가는 1건만 허용한다.
     private static final List<TripStatus> ACTIVE_STATUSES = List.of(TripStatus.READY, TripStatus.IN_PROGRESS);
 
+    private static final Sort LATEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+
     private final TripRepository tripRepository;
     private final RouteRepository routeRepository;
+    private final TripReportRepository tripReportRepository;
 
     @Transactional
     public TripCreateResponse createTrip(Long userId, TripCreateRequest request) {
@@ -61,6 +80,87 @@ public class TripService {
                 .findFirstByUserIdAndStatusInAndDeletedAtIsNullOrderByCreatedAtDesc(userId, ACTIVE_STATUSES)
                 .map(trip -> CurrentTripResponse.of(trip, findSelectedRouteId(trip.getId())))
                 .orElse(null);
+    }
+
+    // READY → IN_PROGRESS
+    @Transactional
+    public TripStartResponse startTrip(Long userId, Long tripId) {
+        Trip trip = getOwnedTrip(userId, tripId);
+        if (trip.getStatus() != TripStatus.READY) {
+            throw new BusinessException(TripErrorCode.TRIP_NOT_READY);
+        }
+        // TODO: 경로 선택 기능(4단계) 이후 선택한 경로가 없으면 ROUTE_NOT_SELECTED로 막는다.
+        Long routeId = findSelectedRouteId(tripId);
+
+        trip.start(LocalDateTime.now());
+        return TripStartResponse.of(trip, routeId);
+    }
+
+    // 도착(COMPLETED)이면 리포트를 만들고, 취소(CANCELLED)면 리포트 없이 종료한다.
+    @Transactional
+    public TripEndResponse endTrip(Long userId, Long tripId, TripEndRequest request) {
+        Trip trip = getOwnedTrip(userId, tripId);
+        if (trip.getStatus() == TripStatus.COMPLETED || trip.getStatus() == TripStatus.CANCELLED) {
+            throw new BusinessException(TripErrorCode.TRIP_ALREADY_ENDED);
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        if (request.endType() == TripEndType.CANCELLED) {
+            trip.cancel(now);
+            return TripEndResponse.of(trip, null);
+        }
+
+        if (trip.getStatus() != TripStatus.IN_PROGRESS) {
+            throw new BusinessException(TripErrorCode.TRIP_NOT_IN_PROGRESS);
+        }
+        trip.complete(now);
+        TripReport report = tripReportRepository.save(createReport(trip));
+        return TripEndResponse.of(trip, report.getId());
+    }
+
+    public TripListResponse getTrips(Long userId, int page, int size) {
+        Page<Trip> trips = tripRepository.findByUserIdAndDeletedAtIsNull(userId, PageRequest.of(page, size, LATEST_FIRST));
+        List<Long> tripIds = trips.getContent().stream().map(Trip::getId).toList();
+        Map<Long, TripReport> reportsByTripId = tripIds.isEmpty()
+                ? Map.of()
+                : tripReportRepository.findByTripIdIn(tripIds).stream()
+                        .collect(Collectors.toMap(TripReport::getTripId, Function.identity()));
+        return TripListResponse.of(trips, reportsByTripId);
+    }
+
+    public TripDetailResponse getTrip(Long userId, Long tripId) {
+        Trip trip = getOwnedTrip(userId, tripId);
+        Route route = routeRepository.findByTripIdAndSelectedTrue(tripId).orElse(null);
+        TripReport report = tripReportRepository.findByTripId(tripId).orElse(null);
+        return TripDetailResponse.of(trip, route, report);
+    }
+
+    // 존재하지 않거나 삭제된 귀가는 404, 다른 사용자의 귀가는 403
+    Trip getOwnedTrip(Long userId, Long tripId) {
+        Trip trip = tripRepository.findById(tripId)
+                .filter(found -> !found.isDeleted())
+                .orElseThrow(() -> new BusinessException(TripErrorCode.TRIP_NOT_FOUND));
+        if (!trip.isOwnedBy(userId)) {
+            throw new BusinessException(TripErrorCode.TRIP_ACCESS_DENIED);
+        }
+        return trip;
+    }
+
+    // 기본 리포트: 소요 시간과 선택 경로 거리만 채운다.
+    // TODO: 6단계에서 위치 기록 기반 이동 거리, 통과 시설 수 계산으로 교체한다.
+    private TripReport createReport(Trip trip) {
+        Integer totalDuration = trip.getStartedAt() == null
+                ? null
+                : (int) Duration.between(trip.getStartedAt(), trip.getEndedAt()).toSeconds();
+        Integer totalDistance = routeRepository.findByTripIdAndSelectedTrue(trip.getId())
+                .map(Route::getTotalDistance)
+                .orElse(null);
+        return TripReport.builder()
+                .tripId(trip.getId())
+                .totalDuration(totalDuration)
+                .totalDistance(totalDistance)
+                .arrivedAt(trip.getEndedAt())
+                .build();
     }
 
     private boolean isActiveTripConflict(DataIntegrityViolationException e) {
