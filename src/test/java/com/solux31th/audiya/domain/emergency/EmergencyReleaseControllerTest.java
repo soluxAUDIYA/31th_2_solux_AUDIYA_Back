@@ -1,5 +1,6 @@
 package com.solux31th.audiya.domain.emergency;
 
+import com.solux31th.audiya.domain.auth.entity.User;
 import com.solux31th.audiya.domain.emergency.entity.EmergencyEvent;
 import com.solux31th.audiya.domain.emergency.entity.EmergencyEvent.Status;
 import com.solux31th.audiya.domain.emergency.entity.EmergencyEventLog;
@@ -61,6 +62,7 @@ class EmergencyReleaseControllerTest {
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver()).build();
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(7L, null, List.of()));
+        when(em.find(User.class, 7L, LockModeType.PESSIMISTIC_WRITE)).thenReturn(mock(User.class));
         when(em.find(Trip.class, 12L, LockModeType.PESSIMISTIC_WRITE)).thenReturn(trip);
         when(trip.getUserId()).thenReturn(7L);
         ReflectionTestUtils.setField(event, "id", 41L);
@@ -97,16 +99,21 @@ class EmergencyReleaseControllerTest {
         var log = captor.getValue();
         assertThat(log.getNewStatus()).isEqualTo(Status.RESOLVED);
         assertThat(log.getOccurredAt()).isEqualTo(event.getResolvedAt());
+        var order = inOrder(em, logs);
+        order.verify(em).find(User.class, 7L, LockModeType.PESSIMISTIC_WRITE);
+        order.verify(logs).findBySourceEventKey(log.getSourceEventKey());
         when(logs.findBySourceEventKey(log.getSourceEventKey())).thenReturn(Optional.of(log));
         mvc.perform(request(BODY)).andExpect(status().isOk()).andExpect(content().string(first));
-        mvc.perform(request(BODY.replace("3", "4"))).andExpect(status().isConflict());
+        mvc.perform(request(BODY.replace("3", "4"))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"));
         verify(logs).save(any());
         verify(events).flush();
     }
 
     @Test
     void invalidInput() throws Exception {
-        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isBadRequest());
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_IDEMPOTENCY_KEY"));
         mvc.perform(request(BODY.replace("BUTTON", "VOICE"))).andExpect(status().isBadRequest());
         mvc.perform(request(BODY.replace("3", "-1"))).andExpect(status().isBadRequest());
         verifyNoInteractions(logs);
@@ -116,7 +123,7 @@ class EmergencyReleaseControllerTest {
     void hidesOtherOwnersAndDeletedTripsBehindSameNotFoundResponse() throws Exception {
         when(trip.getUserId()).thenReturn(8L);
         byte[] other = mvc.perform(request(BODY)).andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.code").value("TRIP_NOT_FOUND"))
                 .andReturn().getResponse().getContentAsByteArray();
 
         when(trip.getUserId()).thenReturn(7L);

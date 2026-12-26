@@ -1,10 +1,12 @@
 package com.solux31th.audiya.domain.emergency.service;
 
+import com.solux31th.audiya.domain.auth.entity.User;
 import com.solux31th.audiya.domain.emergency.dto.EmergencyReleaseRequest;
 import com.solux31th.audiya.domain.emergency.dto.EmergencyReleaseResponse;
 import com.solux31th.audiya.domain.emergency.entity.EmergencyEvent;
 import com.solux31th.audiya.domain.emergency.entity.EmergencyEvent.Status;
 import com.solux31th.audiya.domain.emergency.entity.EmergencyEventLog;
+import com.solux31th.audiya.domain.emergency.exception.EmergencyErrorCode;
 import com.solux31th.audiya.domain.emergency.exception.ReleaseErrorCode;
 import com.solux31th.audiya.domain.emergency.repository.EmergencyEventLogRepository;
 import com.solux31th.audiya.domain.emergency.repository.EmergencyEventRepository;
@@ -39,13 +41,17 @@ public class EmergencyReleaseService {
             throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
         }
         if (key == null || !key.matches("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")) {
-            throw new BusinessException(ReleaseErrorCode.INVALID_IDEMPOTENCY_KEY);
+            throw new BusinessException(EmergencyErrorCode.INVALID_IDEMPOTENCY_KEY);
         }
 
-        // 수동 SOS와 동일하게 귀가 행부터 잠근 뒤 현재 사건과 마감 시각을 확인한다.
+        // 해제 키는 사용자 단위이므로 서로 다른 귀가의 요청도 키 조회 전에 직렬화한다.
+        if (entityManager.find(User.class, userId, LockModeType.PESSIMISTIC_WRITE) == null) {
+            throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
+        }
+
         Trip trip = entityManager.find(Trip.class, tripId, LockModeType.PESSIMISTIC_WRITE);
         if (trip == null || trip.getDeletedAt() != null || !userId.equals(trip.getUserId())) {
-            throw new BusinessException(CommonErrorCode.NOT_FOUND);
+            throw new BusinessException(EmergencyErrorCode.TRIP_NOT_FOUND);
         }
 
         String requestKey = "release:" + userId + ":" + UUID.fromString(key);
@@ -54,14 +60,14 @@ public class EmergencyReleaseService {
             var saved = mapper.readValue(previous.get().getDetail(), ReleaseReceipt.class);
             if (!saved.request().equals(request) || !saved.response().tripId().equals(tripId)
                     || !saved.response().emergencyEventId().equals(eventId)) {
-                throw new BusinessException(ReleaseErrorCode.IDEMPOTENCY_CONFLICT);
+                throw new BusinessException(EmergencyErrorCode.IDEMPOTENCY_CONFLICT);
             }
             return saved.response();
         }
 
         EmergencyEvent event = events.findById(eventId)
                 .filter(value -> value.getTripId().equals(tripId))
-                .orElseThrow(() -> new BusinessException(CommonErrorCode.NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(EmergencyErrorCode.TRIP_NOT_FOUND));
         boolean current = events.findFirstByTripIdAndStatusInOrderByIdDesc(tripId, List.of(Status.WATCH, Status.ESCALATED))
                 .filter(value -> value.getId().equals(eventId)).isPresent();
         if (!current) {
