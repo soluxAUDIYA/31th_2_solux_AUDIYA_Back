@@ -18,4 +18,9 @@ public class StubAiPersonaReader implements AiPersonaReader {
     public PersonaSnapshot findPersonaFor(Long userId) {
         return new PersonaSnapshot(properties.defaultPersonaId(), DEFAULT_PERSONA_NAME);
     }
+
+    @Override
+    public PersonaProfile findProfile(Long userId, Long aiPersonaId) {
+        return new PersonaProfile(aiPersonaId, DEFAULT_PERSONA_NAME, null, null);
+    }
 }
