@@ -14,7 +14,8 @@ public enum AiCallErrorCode implements ErrorCode {
     TRIP_NOT_FOUND(HttpStatus.NOT_FOUND, "귀가 정보를 찾을 수 없습니다."),
     TRIP_NOT_IN_PROGRESS(HttpStatus.CONFLICT, "진행 중인 귀가가 아닙니다."),
     AI_CALL_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "이번 달 AI 통화 사용 한도를 초과했습니다."),
-    AI_CALL_NOT_FOUND(HttpStatus.NOT_FOUND, "AI 통화 정보를 찾을 수 없습니다.");
+    AI_CALL_NOT_FOUND(HttpStatus.NOT_FOUND, "AI 통화 정보를 찾을 수 없습니다."),
+    AI_CALL_NOT_CONNECTED(HttpStatus.CONFLICT, "이미 종료된 AI 통화입니다.");
 
     private final HttpStatus status;
     private final String message;
