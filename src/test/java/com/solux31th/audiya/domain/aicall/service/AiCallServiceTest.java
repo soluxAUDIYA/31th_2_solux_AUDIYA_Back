@@ -24,6 +24,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -38,6 +39,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class AiCallServiceTest {
+
+    // 서비스와 같은 시간대를 써야 실행하는 PC의 시간대와 관계없이 통화 시간이 맞는다
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     private static final Long USER_ID = 1L;
     private static final Long TRIP_ID = 10L;
@@ -119,7 +123,7 @@ class AiCallServiceTest {
     @Test
     void 종료가_늦어도_통화_시간은_세션에_허용한_시간까지만_기록한다() {
         AiCallSession session = AiCallSession.builder().userId(USER_ID).tripId(TRIP_ID).aiPersonaId(1L)
-                .model("gpt-realtime").startedAt(LocalDateTime.now().minusSeconds(120)).maxDurationSeconds(40).build();
+                .model("gpt-realtime").startedAt(LocalDateTime.now(SEOUL).minusSeconds(120)).maxDurationSeconds(40).build();
         ReflectionTestUtils.setField(session, "id", 100L);
         when(sessionRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(session));
 
@@ -131,7 +135,7 @@ class AiCallServiceTest {
     @Test
     void 재연결로_정리할_때도_세션에_허용한_시간까지만_기록한다() {
         AiCallSession session = AiCallSession.builder().userId(USER_ID).tripId(TRIP_ID).aiPersonaId(1L)
-                .model("gpt-realtime").startedAt(LocalDateTime.now().minusSeconds(120)).maxDurationSeconds(40).build();
+                .model("gpt-realtime").startedAt(LocalDateTime.now(SEOUL).minusSeconds(120)).maxDurationSeconds(40).build();
         when(sessionRepository.findByTripIdAndStatus(TRIP_ID, AiCallStatus.CONNECTED)).thenReturn(List.of(session));
 
         service.endConnectedSessions(TRIP_ID, AiCallEndReason.DISCONNECTED);
@@ -142,9 +146,9 @@ class AiCallServiceTest {
     @Test
     void 허용_시간이_없는_이전_세션은_1회_최대_시간까지만_기록한다() {
         AiCallSession session = AiCallSession.builder().userId(USER_ID).tripId(TRIP_ID).aiPersonaId(1L)
-                .model("gpt-realtime").startedAt(LocalDateTime.now().minusSeconds(1000)).build();
+                .model("gpt-realtime").startedAt(LocalDateTime.now(SEOUL).minusSeconds(1000)).build();
 
-        session.end(AiCallEndReason.DISCONNECTED, LocalDateTime.now(), MAX_DURATION);
+        session.end(AiCallEndReason.DISCONNECTED, LocalDateTime.now(SEOUL), MAX_DURATION);
 
         assertThat(session.getDurationSeconds()).isEqualTo(MAX_DURATION);
     }
@@ -176,7 +180,7 @@ class AiCallServiceTest {
     @Test
     void 이미_끝난_세션은_처음_기록한_종료_정보를_유지하고_AI_서버에_다시_요청하지_않는다() {
         AiCallSession session = connectedSession();
-        session.end(AiCallEndReason.USER_END, LocalDateTime.now().minusSeconds(5), MAX_DURATION);
+        session.end(AiCallEndReason.USER_END, LocalDateTime.now(SEOUL).minusSeconds(5), MAX_DURATION);
         LocalDateTime firstEndedAt = session.getEndedAt();
         Integer firstDuration = session.getDurationSeconds();
         when(sessionRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(session));
@@ -208,7 +212,7 @@ class AiCallServiceTest {
 
     private AiCallSession connectedSession() {
         AiCallSession session = AiCallSession.builder().userId(USER_ID).tripId(TRIP_ID).aiPersonaId(1L)
-                .model("gpt-realtime").startedAt(LocalDateTime.now().minusSeconds(30)).build();
+                .model("gpt-realtime").startedAt(LocalDateTime.now(SEOUL).minusSeconds(30)).build();
         ReflectionTestUtils.setField(session, "id", 100L);
         return session;
     }

@@ -11,8 +11,6 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
-import java.nio.charset.StandardCharsets;
-
 @Configuration
 @EnableWebSecurity
 @RequiredArgsConstructor
@@ -21,7 +19,7 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
 
-    private static final int MIN_INTERNAL_KEY_BYTES = 32;
+    private static final int MIN_INTERNAL_KEY_LENGTH = 32;
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -31,7 +29,7 @@ public class SecurityConfig {
             @Value("${app.ai-call.ticket-secret}") String ticketSecret) throws Exception {
         // 환경변수가 없으면 값이 치환되지 않은 채로 들어오므로, 이 경우도 시작할 때 막는다
         if (internalApiKey.startsWith("${")
-                || internalApiKey.getBytes(StandardCharsets.UTF_8).length < MIN_INTERNAL_KEY_BYTES) {
+                || internalApiKey.length() < MIN_INTERNAL_KEY_LENGTH) {
             throw new IllegalStateException("환경변수 INTERNAL_API_KEY를 32자 이상으로 설정해 주세요.");
         }
         if (internalApiKey.equals(jwtSecret) || internalApiKey.equals(ticketSecret)) {

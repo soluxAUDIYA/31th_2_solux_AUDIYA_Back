@@ -26,6 +26,9 @@ import static org.mockito.Mockito.when;
 
 class AiCallInternalServiceTest {
 
+    // 서비스와 같은 시간대를 써야 실행하는 PC의 시간대와 관계없이 통화 시간이 맞는다
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+
     private final AiCallSessionRepository repository = mock(AiCallSessionRepository.class);
     private final AiPersonaReader personaReader = mock(AiPersonaReader.class);
     private final AiCallProperties properties = new AiCallProperties(
@@ -39,7 +42,7 @@ class AiCallInternalServiceTest {
     void setUp() {
         session = AiCallSession.builder()
                 .userId(1L).tripId(2L).aiPersonaId(3L).model("gpt-realtime")
-                .startedAt(LocalDateTime.now(ZoneId.of("Asia/Seoul")).minusSeconds(30))
+                .startedAt(LocalDateTime.now(SEOUL).minusSeconds(30))
                 .maxDurationSeconds(120)
                 .build();
         ReflectionTestUtils.setField(session, "id", 10L);
@@ -63,7 +66,7 @@ class AiCallInternalServiceTest {
 
     @Test
     void 종료된_통화의_설정은_주지_않는다() {
-        session.end(AiCallEndReason.USER_END, LocalDateTime.now(), 300);
+        session.end(AiCallEndReason.USER_END, LocalDateTime.now(SEOUL), 300);
 
         assertThatThrownBy(() -> service.getContext(10L))
                 .isInstanceOfSatisfying(BusinessException.class,
@@ -95,7 +98,7 @@ class AiCallInternalServiceTest {
 
     @Test
     void 앱이_먼저_끝낸_통화는_종료_정보를_두고_사용량만_저장한다() {
-        session.end(AiCallEndReason.USER_END, LocalDateTime.now(ZoneId.of("Asia/Seoul")), 300);
+        session.end(AiCallEndReason.USER_END, LocalDateTime.now(SEOUL), 300);
         LocalDateTime endedAt = session.getEndedAt();
 
         service.complete(10L, report("DISCONNECTED", 50));
