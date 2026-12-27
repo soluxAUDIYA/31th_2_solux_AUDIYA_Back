@@ -1,6 +1,7 @@
 package com.solux31th.audiya.global.security;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -10,6 +11,8 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+import java.nio.charset.StandardCharsets;
+
 @Configuration
 @EnableWebSecurity
 @RequiredArgsConstructor
@@ -18,8 +21,22 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
 
+    private static final int MIN_INTERNAL_KEY_BYTES = 32;
+
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            @Value("${app.internal.api-key}") String internalApiKey,
+            @Value("${app.jwt.secret}") String jwtSecret,
+            @Value("${app.ai-call.ticket-secret}") String ticketSecret) throws Exception {
+        // 환경변수가 없으면 값이 치환되지 않은 채로 들어오므로, 이 경우도 시작할 때 막는다
+        if (internalApiKey.startsWith("${")
+                || internalApiKey.getBytes(StandardCharsets.UTF_8).length < MIN_INTERNAL_KEY_BYTES) {
+            throw new IllegalStateException("환경변수 INTERNAL_API_KEY를 32자 이상으로 설정해 주세요.");
+        }
+        if (internalApiKey.equals(jwtSecret) || internalApiKey.equals(ticketSecret)) {
+            throw new IllegalStateException("INTERNAL_API_KEY는 JWT_SECRET, AI_CALL_TICKET_SECRET과 다른 값으로 설정해 주세요.");
+        }
         http
                 // REST API 서버이므로 CSRF, 폼 로그인, HTTP Basic은 사용하지 않는다
                 .csrf(AbstractHttpConfigurer::disable)
@@ -31,11 +48,15 @@ public class SecurityConfig {
                 .exceptionHandling(e -> e.authenticationEntryPoint(jwtAuthenticationEntryPoint))
                 // Bearer 토큰을 읽는 필터
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                // AI 서버가 호출하는 내부 API는 X-Internal-Key로 확인한다
+                .addFilterBefore(new InternalApiKeyFilter(internalApiKey, jwtAuthenticationEntryPoint),
+                        UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
                         // 로그인한 사용자만 호출할 수 있는 인증 API
                         .requestMatchers("/auth/logout", "/auth/password").authenticated()
                         // 나머지 인증 API (가입, 로그인, 재발급, 비밀번호 재설정)와 Swagger는 누구나 호출
                         .requestMatchers("/auth/**").permitAll()
+                        .requestMatchers("/internal/**").hasRole("INTERNAL")
                         // AI 통화는 로그인한 사용자만 호출
                         .requestMatchers("/ai-calls/**").authenticated()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
