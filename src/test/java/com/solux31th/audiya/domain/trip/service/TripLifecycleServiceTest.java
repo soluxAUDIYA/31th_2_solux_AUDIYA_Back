@@ -62,7 +62,7 @@ class TripLifecycleServiceTest {
     @Test
     @DisplayName("존재하지 않는 귀가는 TRIP_NOT_FOUND")
     void startTrip_whenNotFound() {
-        given(tripRepository.findById(TRIP_ID)).willReturn(Optional.empty());
+        given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> tripService.startTrip(USER_ID, TRIP_ID))
                 .isInstanceOf(BusinessException.class)
@@ -72,7 +72,7 @@ class TripLifecycleServiceTest {
     @Test
     @DisplayName("다른 사용자의 귀가는 TRIP_ACCESS_DENIED")
     void startTrip_whenOtherUser() {
-        given(tripRepository.findById(TRIP_ID)).willReturn(Optional.of(trip(OTHER_USER_ID)));
+        given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip(OTHER_USER_ID)));
 
         assertThatThrownBy(() -> tripService.startTrip(USER_ID, TRIP_ID))
                 .isInstanceOf(BusinessException.class)
@@ -82,7 +82,7 @@ class TripLifecycleServiceTest {
     @Test
     @DisplayName("READY 귀가를 시작하면 IN_PROGRESS가 되고 시작 시각이 기록된다")
     void startTrip_success() {
-        given(tripRepository.findById(TRIP_ID)).willReturn(Optional.of(trip(USER_ID)));
+        given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip(USER_ID)));
         given(routeRepository.findByTripIdAndSelectedTrue(TRIP_ID)).willReturn(Optional.empty());
 
         TripStartResponse response = tripService.startTrip(USER_ID, TRIP_ID);
@@ -96,7 +96,7 @@ class TripLifecycleServiceTest {
     void startTrip_whenAlreadyStarted() {
         Trip trip = trip(USER_ID);
         trip.start(LocalDateTime.now());
-        given(tripRepository.findById(TRIP_ID)).willReturn(Optional.of(trip));
+        given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip));
 
         assertThatThrownBy(() -> tripService.startTrip(USER_ID, TRIP_ID))
                 .isInstanceOf(BusinessException.class)
@@ -106,7 +106,7 @@ class TripLifecycleServiceTest {
     @Test
     @DisplayName("시작하지 않은 귀가를 도착 처리하면 TRIP_NOT_IN_PROGRESS")
     void endTrip_completeBeforeStart() {
-        given(tripRepository.findById(TRIP_ID)).willReturn(Optional.of(trip(USER_ID)));
+        given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip(USER_ID)));
 
         assertThatThrownBy(() -> tripService.endTrip(USER_ID, TRIP_ID, new TripEndRequest(TripEndType.COMPLETED)))
                 .isInstanceOf(BusinessException.class)
@@ -118,7 +118,7 @@ class TripLifecycleServiceTest {
     void endTrip_complete() {
         Trip trip = trip(USER_ID);
         trip.start(LocalDateTime.now().minusMinutes(15));
-        given(tripRepository.findById(TRIP_ID)).willReturn(Optional.of(trip));
+        given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip));
         given(routeRepository.findByTripIdAndSelectedTrue(TRIP_ID)).willReturn(Optional.empty());
         given(tripReportRepository.save(any(TripReport.class))).willAnswer(invocation -> {
             TripReport saved = invocation.getArgument(0);
@@ -136,7 +136,7 @@ class TripLifecycleServiceTest {
     @Test
     @DisplayName("READY 귀가를 취소하면 리포트 없이 CANCELLED가 된다")
     void endTrip_cancel() {
-        given(tripRepository.findById(TRIP_ID)).willReturn(Optional.of(trip(USER_ID)));
+        given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip(USER_ID)));
 
         TripEndResponse response = tripService.endTrip(USER_ID, TRIP_ID, new TripEndRequest(TripEndType.CANCELLED));
 
@@ -150,7 +150,7 @@ class TripLifecycleServiceTest {
     void endTrip_whenAlreadyEnded() {
         Trip trip = trip(USER_ID);
         trip.cancel(LocalDateTime.now());
-        given(tripRepository.findById(TRIP_ID)).willReturn(Optional.of(trip));
+        given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip));
 
         assertThatThrownBy(() -> tripService.endTrip(USER_ID, TRIP_ID, new TripEndRequest(TripEndType.CANCELLED)))
                 .isInstanceOf(BusinessException.class)
@@ -187,6 +187,44 @@ class TripLifecycleServiceTest {
         assertThat(response.tripId()).isEqualTo(TRIP_ID);
         assertThat(response.route()).isNull();
         assertThat(response.report()).isNull();
+    }
+
+    @Test
+    @DisplayName("시작·종료는 잠금 조회를 쓰고, 상세 조회는 잠금 없이 조회한다")
+    void lockOnlyForStateChange() {
+        given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip(USER_ID)));
+        given(routeRepository.findByTripIdAndSelectedTrue(TRIP_ID)).willReturn(Optional.empty());
+
+        tripService.startTrip(USER_ID, TRIP_ID);
+
+        verify(tripRepository).findByIdForUpdate(TRIP_ID);
+        verify(tripRepository, never()).findById(any());
+    }
+
+    @Test
+    @DisplayName("먼저 도착 처리된 귀가에 뒤늦은 취소가 오면 TRIP_ALREADY_ENDED")
+    void endTrip_cancelAfterComplete() {
+        Trip trip = trip(USER_ID);
+        trip.start(LocalDateTime.now().minusMinutes(10));
+        trip.complete(LocalDateTime.now());
+        given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip));
+
+        assertThatThrownBy(() -> tripService.endTrip(USER_ID, TRIP_ID, new TripEndRequest(TripEndType.CANCELLED)))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(TripErrorCode.TRIP_ALREADY_ENDED);
+        verify(tripReportRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("먼저 취소된 귀가에 뒤늦은 시작이 오면 TRIP_NOT_READY")
+    void startTrip_afterCancel() {
+        Trip trip = trip(USER_ID);
+        trip.cancel(LocalDateTime.now());
+        given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip));
+
+        assertThatThrownBy(() -> tripService.startTrip(USER_ID, TRIP_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(TripErrorCode.TRIP_NOT_READY);
     }
 
     private Trip trip(Long userId) {
