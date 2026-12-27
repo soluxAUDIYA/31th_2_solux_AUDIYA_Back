@@ -16,6 +16,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class UserServiceTest {
@@ -34,23 +35,37 @@ class UserServiceTest {
 
     @Test
     void 내_이름과_닉네임을_조회한다() {
-        assertThat(service.getMe(1L)).isEqualTo(new UserMeResponse("김다은", "다은"));
+        assertThat(service.getMe(1L, 0L)).isEqualTo(new UserMeResponse("김다은", "다은"));
     }
 
     @Test
     void 닉네임을_변경하면_조회에_반영된다() {
-        assertThat(service.changeNickname(1L, new NicknameUpdateRequest("새닉네임")).nickname()).isEqualTo("새닉네임");
-        assertThat(service.getMe(1L).nickname()).isEqualTo("새닉네임");
+        assertThat(service.changeNickname(1L, 0L, new NicknameUpdateRequest("새닉네임")).nickname()).isEqualTo("새닉네임");
+        // 행을 잠그는 조회를 써야 한다
+        verify(userRepository).findByIdForUpdate(1L);
+        assertThat(service.getMe(1L, 0L).nickname()).isEqualTo("새닉네임");
     }
 
     @Test
     void 탈퇴한_사용자는_거절한다() {
         ReflectionTestUtils.setField(user, "deletedAt", LocalDateTime.now());
 
-        assertThatThrownBy(() -> service.getMe(1L))
+        assertThatThrownBy(() -> service.getMe(1L, 0L))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(AuthErrorCode.UNAUTHORIZED));
-        assertThatThrownBy(() -> service.changeNickname(1L, new NicknameUpdateRequest("새닉네임")))
+        assertThatThrownBy(() -> service.changeNickname(1L, 0L, new NicknameUpdateRequest("새닉네임")))
+                .isInstanceOf(BusinessException.class);
+        assertThat(user.getNickname()).isEqualTo("다은");
+    }
+
+    @Test
+    void 비밀번호가_바뀌기_전의_토큰은_거절한다() {
+        user.changePassword("new-encoded");
+
+        assertThatThrownBy(() -> service.getMe(1L, 0L))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(AuthErrorCode.UNAUTHORIZED));
+        assertThatThrownBy(() -> service.changeNickname(1L, 0L, new NicknameUpdateRequest("새닉네임")))
                 .isInstanceOf(BusinessException.class);
         assertThat(user.getNickname()).isEqualTo("다은");
     }
