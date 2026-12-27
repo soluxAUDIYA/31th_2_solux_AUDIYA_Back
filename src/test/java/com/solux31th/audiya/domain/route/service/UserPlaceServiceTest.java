@@ -8,6 +8,9 @@ import com.solux31th.audiya.domain.route.entity.UserPlace;
 import com.solux31th.audiya.domain.route.exception.RouteErrorCode;
 import com.solux31th.audiya.domain.route.repository.UserPlaceRepository;
 import com.solux31th.audiya.global.exception.BusinessException;
+import com.solux31th.audiya.domain.auth.entity.User;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,13 +23,20 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class UserPlaceServiceTest {
 
     @Mock
     private UserPlaceRepository userPlaceRepository;
+
+    @Mock
+    private EntityManager entityManager;
 
     @InjectMocks
     private UserPlaceService userPlaceService;
@@ -73,6 +83,46 @@ class UserPlaceServiceTest {
                 PlaceType.ETC, "\u3000", null, new BigDecimal("37.5"), new BigDecimal("127.0"))))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(RouteErrorCode.INVALID_PLACE_NAME);
+    }
+
+    @Test
+    @DisplayName("집이 이미 있으면 집을 또 등록할 수 없다")
+    void createPlace_duplicatedHome() {
+        given(entityManager.find(User.class, 1L, LockModeType.PESSIMISTIC_WRITE)).willReturn(mock(User.class));
+        given(userPlaceRepository.existsByUserIdAndPlaceTypeAndDeletedAtIsNull(1L, PlaceType.HOME)).willReturn(true);
+
+        assertThatThrownBy(() -> userPlaceService.createPlace(1L, new UserPlaceCreateRequest(
+                PlaceType.HOME, "새집", null, new BigDecimal("37.5"), new BigDecimal("127.0"))))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(RouteErrorCode.USER_PLACE_TYPE_DUPLICATED);
+        verify(userPlaceRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("기타 장소는 여러 개 등록할 수 있다")
+    void createPlace_etcAllowsMany() {
+        given(userPlaceRepository.save(any(UserPlace.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        userPlaceService.createPlace(1L, new UserPlaceCreateRequest(
+                PlaceType.ETC, "카페", null, new BigDecimal("37.5"), new BigDecimal("127.0")));
+
+        verify(userPlaceRepository, never()).existsByUserIdAndPlaceTypeAndDeletedAtIsNull(any(), any());
+    }
+
+    @Test
+    @DisplayName("기타 장소를 집으로 바꿀 때 다른 집이 있으면 거절한다")
+    void updatePlace_toDuplicatedHome() {
+        UserPlace etc = UserPlace.builder().userId(1L).placeType(PlaceType.ETC).placeName("카페")
+                .latitude(new BigDecimal("37.5")).longitude(new BigDecimal("127.0")).build();
+        given(userPlaceRepository.findByIdForUpdate(5L)).willReturn(Optional.of(etc));
+        given(entityManager.find(User.class, 1L, LockModeType.PESSIMISTIC_WRITE)).willReturn(mock(User.class));
+        given(userPlaceRepository.existsByUserIdAndPlaceTypeAndDeletedAtIsNullAndIdNot(1L, PlaceType.HOME, 5L))
+                .willReturn(true);
+
+        assertThatThrownBy(() -> userPlaceService.updatePlace(1L, 5L,
+                new UserPlaceUpdateRequest(PlaceType.HOME, null, null, null, null)))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(RouteErrorCode.USER_PLACE_TYPE_DUPLICATED);
     }
 
     private UserPlace home(Long userId) {
