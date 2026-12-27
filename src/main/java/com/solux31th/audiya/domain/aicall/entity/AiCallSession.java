@@ -74,7 +74,7 @@ public class AiCallSession extends BaseTimeEntity {
     @Column(name = "max_duration_seconds")
     private Integer maxDurationSeconds;
 
-    // 토큰 사용량과 비용은 AI 서버의 종료 보고를 받을 때 채운다 (후속 이슈)
+    // 토큰 사용량은 AI 서버의 종료 보고를 받을 때 채운다. 비용 계산은 후속 이슈
     @Column(name = "audio_input_tokens", nullable = false)
     private long audioInputTokens;
 
@@ -89,6 +89,10 @@ public class AiCallSession extends BaseTimeEntity {
 
     @Column(name = "estimated_cost", precision = 10, scale = 4)
     private BigDecimal estimatedCost;
+
+    // 사용량 보고를 받은 시각. 아직 받지 않았으면 null
+    @Column(name = "usage_reported_at")
+    private LocalDateTime usageReportedAt;
 
     @Builder
     private AiCallSession(Long userId, Long tripId, Long aiPersonaId, String model, LocalDateTime startedAt,
@@ -118,11 +122,23 @@ public class AiCallSession extends BaseTimeEntity {
             return false;
         }
         long elapsed = Duration.between(startedAt, now).toSeconds();
-        this.status = AiCallStatus.ENDED;
+        this.status = reason == AiCallEndReason.ERROR ? AiCallStatus.FAILED : AiCallStatus.ENDED;
         this.endReason = reason;
         this.endedAt = now;
         int limit = maxDurationSeconds != null ? maxDurationSeconds : defaultMaxDurationSeconds;
         this.durationSeconds = (int) Math.clamp(elapsed, 0L, (long) limit);
         return true;
+    }
+
+    // AI 서버가 보고한 토큰 사용량을 저장한다. 이미 저장했으면 처음 값을 유지한다
+    public void reportUsage(long audioInput, long audioOutput, long textInput, long textOutput, LocalDateTime now) {
+        if (usageReportedAt != null) {
+            return;
+        }
+        this.audioInputTokens = audioInput;
+        this.audioOutputTokens = audioOutput;
+        this.textInputTokens = textInput;
+        this.textOutputTokens = textOutput;
+        this.usageReportedAt = now;
     }
 }
