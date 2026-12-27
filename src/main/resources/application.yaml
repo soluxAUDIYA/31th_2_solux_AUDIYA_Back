@@ -44,7 +44,8 @@ app:
     monthly-limit-seconds: 1800
     realtime-model: gpt-realtime
     default-persona-id: 1
-#   internal:
-#     api-key: ${INTERNAL_API_KEY}
+  internal:
+    # 32자 이상. AI 서버가 /internal/** 를 호출할 때 X-Internal-Key 헤더에 넣는 값
+    api-key: ${INTERNAL_API_KEY}
 #   ai-server:
 #     url: ${AI_SERVER_URL}
