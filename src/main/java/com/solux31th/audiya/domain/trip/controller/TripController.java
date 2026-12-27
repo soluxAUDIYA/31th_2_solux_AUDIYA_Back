@@ -9,7 +9,6 @@ import com.solux31th.audiya.domain.trip.dto.response.TripEndResponse;
 import com.solux31th.audiya.domain.trip.dto.response.TripListResponse;
 import com.solux31th.audiya.domain.trip.dto.response.TripStartResponse;
 import com.solux31th.audiya.domain.trip.service.TripService;
-import com.solux31th.audiya.domain.trip.support.RequestUserResolver;
 import com.solux31th.audiya.global.response.ApiResponse;
 import com.solux31th.audiya.global.response.SuccessCode;
 import jakarta.validation.Valid;
@@ -22,25 +21,23 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+// /trips/**는 SecurityConfig에서 authenticated()라서 userId는 항상 토큰의 사용자 ID다.
 @RestController
 @RequestMapping("/trips")
 @RequiredArgsConstructor
 public class TripController {
 
     private final TripService tripService;
-    private final RequestUserResolver userResolver;
 
     @PostMapping
     public ResponseEntity<ApiResponse<TripCreateResponse>> createTrip(
-            @AuthenticationPrincipal Long principalUserId,
-            @RequestHeader(value = RequestUserResolver.TEST_USER_ID_HEADER, required = false) Long testUserId,
+            @AuthenticationPrincipal Long userId,
             @Valid @RequestBody TripCreateRequest request) {
-        TripCreateResponse data = tripService.createTrip(userResolver.resolve(principalUserId, testUserId), request);
+        TripCreateResponse data = tripService.createTrip(userId, request);
         return ResponseEntity
                 .status(SuccessCode.CREATED.getStatus())
                 .body(ApiResponse.of(SuccessCode.CREATED, data));
@@ -48,43 +45,38 @@ public class TripController {
 
     @GetMapping("/current")
     public ApiResponse<CurrentTripResponse> getCurrentTrip(
-            @AuthenticationPrincipal Long principalUserId,
-            @RequestHeader(value = RequestUserResolver.TEST_USER_ID_HEADER, required = false) Long testUserId) {
-        return ApiResponse.ok(tripService.getCurrentTrip(userResolver.resolve(principalUserId, testUserId)));
+            @AuthenticationPrincipal Long userId) {
+        return ApiResponse.ok(tripService.getCurrentTrip(userId));
     }
 
     @PostMapping("/{tripId}/start")
     public ApiResponse<TripStartResponse> startTrip(
-            @AuthenticationPrincipal Long principalUserId,
-            @RequestHeader(value = RequestUserResolver.TEST_USER_ID_HEADER, required = false) Long testUserId,
+            @AuthenticationPrincipal Long userId,
             @PathVariable Long tripId) {
-        return ApiResponse.ok(tripService.startTrip(userResolver.resolve(principalUserId, testUserId), tripId));
+        return ApiResponse.ok(tripService.startTrip(userId, tripId));
     }
 
     @PostMapping("/{tripId}/end")
     public ApiResponse<TripEndResponse> endTrip(
-            @AuthenticationPrincipal Long principalUserId,
-            @RequestHeader(value = RequestUserResolver.TEST_USER_ID_HEADER, required = false) Long testUserId,
+            @AuthenticationPrincipal Long userId,
             @PathVariable Long tripId,
             @Valid @RequestBody TripEndRequest request) {
-        return ApiResponse.ok(tripService.endTrip(userResolver.resolve(principalUserId, testUserId), tripId, request));
+        return ApiResponse.ok(tripService.endTrip(userId, tripId, request));
     }
 
     @GetMapping
     public ApiResponse<TripListResponse> getTrips(
-            @AuthenticationPrincipal Long principalUserId,
-            @RequestHeader(value = RequestUserResolver.TEST_USER_ID_HEADER, required = false) Long testUserId,
+            @AuthenticationPrincipal Long userId,
             @RequestParam(defaultValue = "0") @Min(value = 0, message = "INVALID_PAGE") int page,
             @RequestParam(defaultValue = "10") @Min(value = 1, message = "INVALID_SIZE")
             @Max(value = 50, message = "INVALID_SIZE") int size) {
-        return ApiResponse.ok(tripService.getTrips(userResolver.resolve(principalUserId, testUserId), page, size));
+        return ApiResponse.ok(tripService.getTrips(userId, page, size));
     }
 
     @GetMapping("/{tripId}")
     public ApiResponse<TripDetailResponse> getTrip(
-            @AuthenticationPrincipal Long principalUserId,
-            @RequestHeader(value = RequestUserResolver.TEST_USER_ID_HEADER, required = false) Long testUserId,
+            @AuthenticationPrincipal Long userId,
             @PathVariable Long tripId) {
-        return ApiResponse.ok(tripService.getTrip(userResolver.resolve(principalUserId, testUserId), tripId));
+        return ApiResponse.ok(tripService.getTrip(userId, tripId));
     }
 }
