@@ -14,7 +14,8 @@ public enum RouteErrorCode implements ErrorCode {
     SEARCH_HISTORY_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 검색 기록입니다."),
     SEARCH_HISTORY_ACCESS_DENIED(HttpStatus.FORBIDDEN, "본인의 검색 기록이 아닙니다."),
     USER_PLACE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 저장 장소입니다."),
-    USER_PLACE_ACCESS_DENIED(HttpStatus.FORBIDDEN, "본인의 저장 장소가 아닙니다.");
+    USER_PLACE_ACCESS_DENIED(HttpStatus.FORBIDDEN, "본인의 저장 장소가 아닙니다."),
+    INVALID_PLACE_NAME(HttpStatus.BAD_REQUEST, "장소 이름을 입력해 주세요.");
 
     private final HttpStatus status;
     private final String message;

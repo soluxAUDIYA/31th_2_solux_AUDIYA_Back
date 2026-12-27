@@ -1,5 +1,6 @@
 package com.solux31th.audiya.domain.route.service;
 
+import com.solux31th.audiya.domain.route.dto.request.UserPlaceCreateRequest;
 import com.solux31th.audiya.domain.route.dto.request.UserPlaceUpdateRequest;
 import com.solux31th.audiya.domain.route.dto.response.UserPlaceResponse;
 import com.solux31th.audiya.domain.route.entity.PlaceType;
@@ -33,7 +34,7 @@ class UserPlaceServiceTest {
     @Test
     @DisplayName("보낸 필드만 수정되고 나머지는 그대로다")
     void updatePlace_partial() {
-        given(userPlaceRepository.findById(1L)).willReturn(Optional.of(home(1L)));
+        given(userPlaceRepository.findByIdForUpdate(1L)).willReturn(Optional.of(home(1L)));
 
         UserPlaceResponse response = userPlaceService.updatePlace(1L, 1L,
                 new UserPlaceUpdateRequest(null, " 자취방 ", null, null, null));
@@ -46,12 +47,32 @@ class UserPlaceServiceTest {
     @Test
     @DisplayName("다른 사용자의 장소는 수정할 수 없다")
     void updatePlace_otherUser() {
-        given(userPlaceRepository.findById(1L)).willReturn(Optional.of(home(2L)));
+        given(userPlaceRepository.findByIdForUpdate(1L)).willReturn(Optional.of(home(2L)));
 
         assertThatThrownBy(() -> userPlaceService.updatePlace(1L, 1L,
                 new UserPlaceUpdateRequest(null, "자취방", null, null, null)))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(RouteErrorCode.USER_PLACE_ACCESS_DENIED);
+    }
+
+    @Test
+    @DisplayName("공백만 있는 이름(전각 공백 포함)으로는 수정할 수 없다")
+    void updatePlace_blankName() {
+        given(userPlaceRepository.findByIdForUpdate(1L)).willReturn(Optional.of(home(1L)));
+
+        assertThatThrownBy(() -> userPlaceService.updatePlace(1L, 1L,
+                new UserPlaceUpdateRequest(null, "\u2003 ", null, null, null)))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(RouteErrorCode.INVALID_PLACE_NAME);
+    }
+
+    @Test
+    @DisplayName("공백만 있는 이름으로는 등록할 수 없다")
+    void createPlace_blankName() {
+        assertThatThrownBy(() -> userPlaceService.createPlace(1L, new UserPlaceCreateRequest(
+                PlaceType.ETC, "\u3000", null, new BigDecimal("37.5"), new BigDecimal("127.0"))))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(RouteErrorCode.INVALID_PLACE_NAME);
     }
 
     private UserPlace home(Long userId) {
