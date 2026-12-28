@@ -14,5 +14,8 @@ public record ContactCreateRequest(
     regexp = "^01[016789][0-9]{7,8}$",
     message = "전화번호는 하이픈 없이 올바른 휴대전화 번호로 입력해 주세요."
   )
-  String phoneNumber
+  String phoneNumber,
+
+  @NotBlank(message = "비상연락처 전화번호 인증을 완료해 주세요.")
+  String verificationToken
 ) {}

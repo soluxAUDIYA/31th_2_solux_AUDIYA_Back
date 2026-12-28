@@ -16,6 +16,12 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import com.solux31th.audiya.domain.contact.dto.request.ContactPriorityUpdateRequest;
+import com.solux31th.audiya.domain.auth.service.PhoneVerificationService;
+import com.solux31th.audiya.domain.contact.dto.request.ContactVerificationSendRequest;
+import com.solux31th.audiya.domain.contact.dto.request.ContactVerificationConfirmRequest;
+import com.solux31th.audiya.domain.contact.dto.response.ContactVerificationSendResponse;
+import com.solux31th.audiya.domain.contact.dto.response.ContactVerificationTokenResponse;
+import jakarta.servlet.http.HttpServletRequest;
 
 @RestController
 @RequiredArgsConstructor
@@ -23,6 +29,7 @@ import com.solux31th.audiya.domain.contact.dto.request.ContactPriorityUpdateRequ
 public class ContactController {
 
   private final ContactService contactService;
+  private final PhoneVerificationService phoneVerificationService;
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
@@ -101,5 +108,49 @@ public class ContactController {
     if (userId == null) {
       throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
     }
+  }
+
+  // 인증번호
+  @PostMapping("/phone-verifications")
+  public ApiResponse<ContactVerificationSendResponse> sendVerificationCode(
+    @AuthenticationPrincipal Long userId,
+    @Valid @RequestBody ContactVerificationSendRequest request,
+    HttpServletRequest httpRequest
+  ) {
+    requireUser(userId);
+  
+    ContactVerificationSendResponse response =
+      phoneVerificationService.sendContactCode(
+        userId,
+        request,
+        httpRequest.getRemoteAddr()
+      );
+  
+    return new ApiResponse<>(
+      true,
+      "OK",
+      "연락처 인증번호가 발송되었습니다.",
+      response,
+      null
+    );
+  }
+
+  @PostMapping("/phone-verifications/confirm")
+  public ApiResponse<ContactVerificationTokenResponse> confirmVerificationCode(
+    @AuthenticationPrincipal Long userId,
+    @Valid @RequestBody ContactVerificationConfirmRequest request
+  ) {
+    requireUser(userId);
+  
+    ContactVerificationTokenResponse response =
+      phoneVerificationService.confirmContactCode(userId, request);
+  
+    return new ApiResponse<>(
+      true,
+      "OK",
+      "연락처 전화번호 인증이 완료되었습니다.",
+      response,
+      null
+    );
   }
 }

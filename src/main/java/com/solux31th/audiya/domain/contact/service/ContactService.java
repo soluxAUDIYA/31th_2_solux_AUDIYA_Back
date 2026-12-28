@@ -28,6 +28,7 @@ public class ContactService {
 
   private final ContactRepository contactRepository;
   private final UserRepository userRepository;
+  private final ContactVerificationTokenService verificationTokenService;
 
   @Transactional
   public ContactResponse createContact(
@@ -50,12 +51,21 @@ public class ContactService {
       throw new BusinessException(ContactException.CONTACT_LIMIT_EXCEEDED);
     }
 
+    // 저장 조건을 확인한 후 인증 토큰을 검증하고 1회 사용 처리
+    verificationTokenService.consume(
+      userId,
+      request.phoneNumber(),
+      request.verificationToken()
+    );
+
     Contact contact = new Contact(
       user,
       request.name(),
       request.phoneNumber(),
       (int) contactCount + 1
     );
+
+    contact.markVerified();
 
     return ContactResponse.from(contactRepository.save(contact));
   }
@@ -113,10 +123,18 @@ public class ContactService {
       throw new BusinessException(ContactException.CONTACT_PHONE_DUPLICATED);
     }
 
+    verificationTokenService.consume(
+      userId,
+      request.phoneNumber(),
+      request.verificationToken()
+    );
+
     contact.updateContact(
       request.name(),
       request.phoneNumber()
     );
+
+    contact.markVerified();
 
     return ContactResponse.from(contact);
   }
