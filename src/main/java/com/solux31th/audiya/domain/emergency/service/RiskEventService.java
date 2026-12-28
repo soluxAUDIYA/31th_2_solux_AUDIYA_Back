@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
@@ -79,7 +80,9 @@ public class RiskEventService {
 
     @Transactional
     public void expire(Long tripId, Long eventId) {
-        Trip trip = em.find(Trip.class, tripId, LockModeType.PESSIMISTIC_WRITE);
+        // 잠금 충돌 시 다른 귀가의 마감 처리를 지연시키지 않고 다음 실행에서 재시도한다.
+        Trip trip = em.find(Trip.class, tripId, LockModeType.PESSIMISTIC_WRITE,
+                Map.of("jakarta.persistence.lock.timeout", 0));
         EmergencyEvent event = events.findById(eventId).orElse(null);
         Instant now = Instant.now();
         if (event == null || !tripId.equals(event.getTripId()) || event.getStatus() != EmergencyEvent.Status.WATCH

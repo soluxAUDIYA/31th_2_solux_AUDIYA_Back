@@ -33,6 +33,8 @@ class RiskEventTest {
         event.endWithTrip(now.plusSeconds(5));
         assertThat(event.getStatus()).isEqualTo(EmergencyEvent.Status.RESOLVED);
         assertThat(event.due(now.plusSeconds(25))).isFalse();
+        assertThatThrownBy(() -> event.escalate(now.plusSeconds(25)))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
