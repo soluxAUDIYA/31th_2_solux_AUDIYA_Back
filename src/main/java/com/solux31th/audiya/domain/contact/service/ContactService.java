@@ -144,7 +144,7 @@ public class ContactService {
     Long contactId,
     ContactSmsSettingUpdateRequest request
   ) {
-    User user = findUser(userId);
+    User user = findUserForUpdate(userId);
     Contact contact = findContact(contactId, user);
     contact.changeSmsEnabled(request.smsEnabled());
 

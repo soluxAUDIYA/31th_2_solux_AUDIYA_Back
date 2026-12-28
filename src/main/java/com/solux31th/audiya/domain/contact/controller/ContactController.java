@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import com.solux31th.audiya.domain.contact.dto.request.ContactPriorityUpdateRequest;
 
-// User의 엔티티 매핑 완성되어야 JPA 연동 가능
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/contacts")

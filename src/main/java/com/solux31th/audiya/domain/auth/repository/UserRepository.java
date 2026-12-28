@@ -25,7 +25,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findActiveByIdForUpdate(
       @Param("userId") Long userId
     );
-}
+
     // 비밀번호 변경, 재설정용. 행을 잠가서 같은 계정의 변경 요청이 동시에 와도 하나씩 처리한다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
