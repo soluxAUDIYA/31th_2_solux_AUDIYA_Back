@@ -91,4 +91,39 @@ public class Trip extends BaseTimeEntity {
         this.destinationLng = destinationLng;
         this.status = TripStatus.READY;
     }
+
+    public boolean isOwnedBy(Long userId) {
+        return this.userId.equals(userId);
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    // READY → IN_PROGRESS
+    public void start(LocalDateTime now) {
+        if (status != TripStatus.READY) {
+            throw new IllegalStateException("READY 상태에서만 시작할 수 있습니다.");
+        }
+        this.status = TripStatus.IN_PROGRESS;
+        this.startedAt = now;
+    }
+
+    // IN_PROGRESS → COMPLETED
+    public void complete(LocalDateTime now) {
+        if (status != TripStatus.IN_PROGRESS) {
+            throw new IllegalStateException("진행 중인 귀가만 도착 처리할 수 있습니다.");
+        }
+        this.status = TripStatus.COMPLETED;
+        this.endedAt = now;
+    }
+
+    // READY 또는 IN_PROGRESS → CANCELLED
+    public void cancel(LocalDateTime now) {
+        if (status != TripStatus.READY && status != TripStatus.IN_PROGRESS) {
+            throw new IllegalStateException("진행 중인 귀가만 취소할 수 있습니다.");
+        }
+        this.status = TripStatus.CANCELLED;
+        this.endedAt = now;
+    }
 }

@@ -39,6 +39,9 @@ public class SecurityConfig {
                         // AI 통화는 로그인한 사용자만 호출
                         .requestMatchers("/ai-calls/**").authenticated()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        // 귀가·경로 API는 로그인한 사용자만 호출
+                        .requestMatchers("/trips/**", "/places/**", "/search-histories/**", "/user-places/**")
+                        .authenticated()
                         // 다른 도메인은 팀과 합의한 뒤 authenticated()로 바꾼다. 지금은 기존처럼 전체 허용
                         .anyRequest().permitAll());
 
