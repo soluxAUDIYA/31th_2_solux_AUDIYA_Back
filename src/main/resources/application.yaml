@@ -43,6 +43,32 @@ app:
       # 지도: 이 반경 안의 시설은 하나씩, 바깥(최대 500m)은 격자로 묶어서 내려준다
       detail-radius-m: 300
       cluster-cell-m: 100
+    # 최단 경로 TMAP searchOption (10 최단, 0 추천, 4 추천+대로우선, 30 최단+계단제외)
+    shortest-search-option: 10
+    # 안심 경로 후보: 최단 경로 주변에서 CCTV·가로등이 밀집한 지점을 경유지로 넣어 추가 탐색할 개수
+    max-waypoint-candidates: 3
+    # 경유지를 찾을 범위: 최단 경로에서 이 거리 안
+    waypoint-search-radius-m: 300
+    # 경유지 밀집도를 셀 격자 칸 크기
+    waypoint-cell-m: 100
+    # 안심 경로 거리 상한: 최단 경로보다 30% 넘게 돌아가면 제외
+    max-detour-ratio: 1.3
+    score:
+      # 밝은 길: 경로를 25m 구간으로 자르고, 구간 중심 20m 안에 가로등이 있으면 밝음
+      segment-length-m: 25
+      light-radius-m: 20
+      # 경로별 CCTV: 경로선 양옆 50m 안
+      cctv-radius-m: 50
+      # CCTV 밀도: 100m당 이 개수면 만점
+      cctv-per-100m-full: 1.0
+      # 점수 = 100 × (밝은길비율 × light-weight + CCTV밀도 × cctv-weight − 위험구역겹침비율 × accident-weight)
+      light-weight: 0.5
+      cctv-weight: 0.5
+      accident-weight: 1.0
+      # 폴리곤이 없는 사고다발지역은 중심에서 이 반경을 구역으로 본다
+      accident-fallback-radius-m: 100
+      # 위험구역 판정에 쓰는 사고유형: 사고유형구분에 이 단어가 들어간 것만 (보행자 관련). 비우면 전체 사용
+      accident-zone-keywords: 보행,어린이
 #   internal:
 #     api-key: ${INTERNAL_API_KEY}
 #   ai-server:

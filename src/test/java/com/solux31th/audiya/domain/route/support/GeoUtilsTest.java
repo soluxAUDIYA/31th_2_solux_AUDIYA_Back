@@ -45,4 +45,30 @@ class GeoUtilsTest {
         assertThat(projection.distanceToPath()).isCloseTo(0, within(0.01));
         assertThat(projection.distanceAlong()).isCloseTo(GeoUtils.length(path), within(0.01));
     }
+
+    @Test
+    @DisplayName("25m 구간으로 자르면 마지막 구간은 남은 길이만큼이다")
+    void segments() {
+        List<GeoPoint> straight = List.of(new GeoPoint(37.5465, 126.9648), new GeoPoint(37.5474, 126.9648));
+        double total = GeoUtils.length(straight);
+
+        List<GeoUtils.Segment> segments = GeoUtils.segments(straight, 25);
+
+        assertThat(segments).hasSize((int) Math.ceil(total / 25));
+        assertThat(segments.stream().mapToDouble(GeoUtils.Segment::length).sum()).isCloseTo(total, within(0.01));
+        assertThat(GeoUtils.distance(segments.get(0).start(), segments.get(0).center())).isCloseTo(12.5, within(0.1));
+    }
+
+    @Test
+    @DisplayName("다각형 안의 점과 다각형을 가로지르는 선분을 판정한다")
+    void polygon() {
+        List<GeoPoint> square = List.of(new GeoPoint(37.0, 127.0), new GeoPoint(37.0, 127.1),
+                new GeoPoint(37.1, 127.1), new GeoPoint(37.1, 127.0));
+
+        assertThat(GeoUtils.contains(square, new GeoPoint(37.05, 127.05))).isTrue();
+        assertThat(GeoUtils.contains(square, new GeoPoint(37.2, 127.05))).isFalse();
+        // 양 끝은 밖이지만 가로지르는 선분
+        assertThat(GeoUtils.intersects(square, new GeoPoint(37.05, 126.9), new GeoPoint(37.05, 127.2))).isTrue();
+        assertThat(GeoUtils.intersects(square, new GeoPoint(37.2, 126.9), new GeoPoint(37.2, 127.2))).isFalse();
+    }
 }
