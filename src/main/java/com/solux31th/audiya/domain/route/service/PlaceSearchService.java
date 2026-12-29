@@ -7,7 +7,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 
-// 목적지 장소 검색 (TMAP POI, 정확도순). lat·lng를 주면 각 장소까지의 거리를 함께 돌려준다
+// 목적지 장소 검색 (TMAP POI). lat·lng를 주면 각 장소까지의 거리를 계산해 가까운 순으로 돌려준다
 @Service
 @RequiredArgsConstructor
 public class PlaceSearchService {

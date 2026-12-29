@@ -30,6 +30,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -85,7 +86,7 @@ public class TripService {
     // READY → IN_PROGRESS
     @Transactional
     public TripStartResponse startTrip(Long userId, Long tripId) {
-        Trip trip = getOwnedTrip(userId, tripId);
+        Trip trip = getOwnedTripForUpdate(userId, tripId);
         if (trip.getStatus() != TripStatus.READY) {
             throw new BusinessException(TripErrorCode.TRIP_NOT_READY);
         }
@@ -99,7 +100,7 @@ public class TripService {
     // 도착(COMPLETED)이면 리포트를 만들고, 취소(CANCELLED)면 리포트 없이 종료한다.
     @Transactional
     public TripEndResponse endTrip(Long userId, Long tripId, TripEndRequest request) {
-        Trip trip = getOwnedTrip(userId, tripId);
+        Trip trip = getOwnedTripForUpdate(userId, tripId);
         if (trip.getStatus() == TripStatus.COMPLETED || trip.getStatus() == TripStatus.CANCELLED) {
             throw new BusinessException(TripErrorCode.TRIP_ALREADY_ENDED);
         }
@@ -135,10 +136,20 @@ public class TripService {
         return TripDetailResponse.of(trip, route, report);
     }
 
-    // 존재하지 않거나 삭제된 귀가는 404, 다른 사용자의 귀가는 403
+    // 조회용. 존재하지 않거나 삭제된 귀가는 404, 다른 사용자의 귀가는 403
     Trip getOwnedTrip(Long userId, Long tripId) {
-        Trip trip = tripRepository.findById(tripId)
-                .filter(found -> !found.isDeleted())
+        return checkOwned(tripRepository.findById(tripId), userId);
+    }
+
+    // 상태 변경용. 행 잠금을 건 뒤 상태를 확인하므로, 동시에 온 시작·취소·도착 요청 중
+    // 먼저 커밋한 요청만 성공하고 뒤 요청은 바뀐 상태를 보고 기존 400 오류로 끝난다.
+    Trip getOwnedTripForUpdate(Long userId, Long tripId) {
+        return checkOwned(tripRepository.findByIdForUpdate(tripId), userId);
+    }
+
+    private Trip checkOwned(Optional<Trip> found, Long userId) {
+        Trip trip = found
+                .filter(t -> !t.isDeleted())
                 .orElseThrow(() -> new BusinessException(TripErrorCode.TRIP_NOT_FOUND));
         if (!trip.isOwnedBy(userId)) {
             throw new BusinessException(TripErrorCode.TRIP_ACCESS_DENIED);

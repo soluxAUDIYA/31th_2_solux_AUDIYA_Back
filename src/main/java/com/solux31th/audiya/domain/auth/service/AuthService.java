@@ -2,6 +2,7 @@ package com.solux31th.audiya.domain.auth.service;
 
 import com.solux31th.audiya.domain.auth.dto.request.LoginRequest;
 import com.solux31th.audiya.domain.auth.dto.request.LogoutRequest;
+import com.solux31th.audiya.domain.auth.dto.request.PasswordChangeRequest;
 import com.solux31th.audiya.domain.auth.dto.request.SignupRequest;
 import com.solux31th.audiya.domain.auth.dto.request.TokenRefreshRequest;
 import com.solux31th.audiya.domain.auth.dto.response.AuthTokenResponse;
@@ -118,5 +119,34 @@ public class AuthService {
     // 로그아웃: 이 기기의 refresh 토큰만 삭제한다. 이미 발급된 access 토큰은 만료(30분)될 때까지 유효하다
     public void logout(Long userId, LogoutRequest request) {
         tokenService.revoke(userId, request.deviceId());
+    }
+
+    // 로그인 상태의 비밀번호 변경. 성공하면 지금 기기를 포함한 모든 기기에서 로그아웃된다
+    @Transactional
+    public void changePassword(Long userId, PasswordChangeRequest request) {
+        if (!request.newPassword().equals(request.newPasswordConfirm())) {
+            throw new BusinessException(AuthErrorCode.PASSWORD_MISMATCH);
+        }
+
+        // 행을 잠가서 같은 계정의 재설정과 동시에 실행되지 않게 한다 (검사한 뒤 다른 요청이 바꾼 비밀번호를 덮어쓰지 않는다)
+        // access 토큰이 아직 유효해도 탈퇴한 계정이면 거절한다
+        User user = userRepository.findByIdForUpdate(userId)
+                .filter(u -> u.getDeletedAt() == null)
+                .orElseThrow(() -> new BusinessException(AuthErrorCode.UNAUTHORIZED));
+
+        // 로그인과 같은 실패 횟수를 쓴다. access 토큰만 가진 사람이 현재 비밀번호를 계속 추측할 수 없게 한다
+        loginAttemptService.checkNotLocked(user.getPhoneNumber());
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
+            loginAttemptService.recordFailure(user.getPhoneNumber());
+            throw new BusinessException(AuthErrorCode.CURRENT_PASSWORD_MISMATCH);
+        }
+        if (passwordEncoder.matches(request.newPassword(), user.getPassword())) {
+            throw new BusinessException(AuthErrorCode.PASSWORD_SAME_AS_CURRENT);
+        }
+
+        // 버전이 올라가서 이전에 발급한 access, refresh 토큰과 재설정 토큰이 모두 무효가 된다
+        user.changePassword(passwordEncoder.encode(request.newPassword()));
+        tokenService.revokeAllAfterCommit(user.getId(), user.getCredentialVersion());
+        loginAttemptService.clear(user.getPhoneNumber());
     }
 }

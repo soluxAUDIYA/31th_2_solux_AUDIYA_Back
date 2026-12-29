@@ -39,3 +39,6 @@ out/
 application-local.yml
 .env
 application-secret*.yml
+
+### Claude Code ###
+.claude/settings.local.json

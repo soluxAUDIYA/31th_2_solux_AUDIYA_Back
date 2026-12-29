@@ -42,6 +42,26 @@ class PlaceSearchResponseTest {
         assertThat(places.get(0).distance()).isNull();
     }
 
+    @Test
+    @DisplayName("현재 위치를 보내면 가까운 순으로, 보내지 않으면 TMAP 순서 그대로 돌려준다")
+    void sortsByDistanceOnlyWithCurrentLocation() {
+        TmapPoiResponse.Poi far = named("먼 곳", "37.5600", "126.9648");
+        TmapPoiResponse.Poi near = named("가까운 곳", "37.5466", "126.9648");
+
+        List<PlaceSearchResponse.PlaceItem> sorted = PlaceSearchResponse
+                .from(List.of(far, near), new BigDecimal("37.5465"), new BigDecimal("126.9648")).places();
+        List<PlaceSearchResponse.PlaceItem> unsorted =
+                PlaceSearchResponse.from(List.of(far, near), null, null).places();
+
+        assertThat(sorted).extracting(PlaceSearchResponse.PlaceItem::placeName).containsExactly("가까운 곳", "먼 곳");
+        assertThat(unsorted).extracting(PlaceSearchResponse.PlaceItem::placeName).containsExactly("먼 곳", "가까운 곳");
+    }
+
+    private TmapPoiResponse.Poi named(String name, String lat, String lng) {
+        return new TmapPoiResponse.Poi("1", name, lat, lng, null, null,
+                "서울", "용산구", "청파동", "", "1", "0", null, null);
+    }
+
     private TmapPoiResponse.Poi poi(String lat, String lng, String radius, TmapPoiResponse.NewAddressList newAddress) {
         return new TmapPoiResponse.Poi("1", "숙대입구역", lat, lng, null, null,
                 "서울", "용산구", "남영동", "", "12", "3", radius, newAddress);

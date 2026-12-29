@@ -3,7 +3,6 @@ package com.solux31th.audiya.domain.route.dto.request;
 import com.solux31th.audiya.domain.route.entity.PlaceType;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
@@ -12,8 +11,8 @@ import java.math.BigDecimal;
 public record UserPlaceUpdateRequest(
         PlaceType placeType,
 
+        // 공백만 있는 이름은 서비스에서 INVALID_PLACE_NAME으로 막는다
         @Size(max = 100, message = "TOO_LONG")
-        @Pattern(regexp = ".*\\S.*", message = "BLANK")
         String placeName,
 
         @Size(max = 255, message = "TOO_LONG")

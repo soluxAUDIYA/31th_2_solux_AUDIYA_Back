@@ -20,6 +20,21 @@ public final class RedisKey {
         return "signup:verified:" + tokenHash;
     }
 
+    // 비밀번호 재설정 인증번호 (해시, 실패 횟수)
+    public static String resetOtp(String phone) {
+        return "otp:reset:" + phone;
+    }
+
+    // 비밀번호 재설정 인증번호 재전송 잠금
+    public static String resetResend(String phone) {
+        return "otp:reset:resend:" + phone;
+    }
+
+    // 비밀번호 재설정 토큰 (값: userId). 한 번 쓰면 삭제된다
+    public static String resetToken(String tokenHash) {
+        return "reset:token:" + tokenHash;
+    }
+
     // 번호별 일일 SMS 발송 횟수
     public static String smsDaily(String phone) {
         return "sms:daily:" + phone;
@@ -33,6 +48,11 @@ public final class RedisKey {
     // refresh 토큰 (해시, 로그인 유지 여부). 기기별로 하나
     public static String refresh(Long userId, String deviceId) {
         return "refresh:" + userId + ":" + deviceId;
+    }
+
+    // 한 사용자의 모든 기기 refresh 토큰을 찾는 패턴 (SCAN용)
+    public static String refreshPattern(Long userId) {
+        return "refresh:" + userId + ":*";
     }
 
     // 로그인 실패 횟수 (전화번호별)

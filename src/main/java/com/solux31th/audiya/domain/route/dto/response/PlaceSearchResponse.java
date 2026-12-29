@@ -4,21 +4,29 @@ import com.solux31th.audiya.domain.route.client.TmapPoiResponse;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-// 목적지 장소 검색 결과 (TMAP 정확도순). distance(미터)는 현재 위치(lat, lng)를 보냈을 때만 값이 있다
+// 목적지 장소 검색 결과. distance(미터)는 현재 위치(lat, lng)를 보냈을 때만 값이 있다
+// 현재 위치가 있으면 가까운 순, 없으면 TMAP 정확도순이다.
+// 정렬은 TMAP이 돌려준 후보(최대 20개) 안에서만 하므로, 전체 장소 중 가장 가까운 순서를 보장하지는 않는다.
 public record PlaceSearchResponse(List<PlaceItem> places) {
 
     private static final double EARTH_RADIUS_M = 6_371_000;
 
     public static PlaceSearchResponse from(List<TmapPoiResponse.Poi> pois, BigDecimal lat, BigDecimal lng) {
-        return new PlaceSearchResponse(pois.stream()
+        Stream<PlaceItem> items = pois.stream()
                 .map(poi -> PlaceItem.from(poi, lat, lng))
-                .filter(item -> item.latitude() != null && item.longitude() != null)
-                .toList());
+                .filter(item -> item.latitude() != null && item.longitude() != null);
+        if (lat != null && lng != null) {
+            // 안정 정렬이라 거리가 같으면 TMAP 순서를 유지한다
+            items = items.sorted(Comparator.comparing(PlaceItem::distance,
+                    Comparator.nullsLast(Comparator.naturalOrder())));
+        }
+        return new PlaceSearchResponse(items.toList());
     }
 
     public record PlaceItem(
