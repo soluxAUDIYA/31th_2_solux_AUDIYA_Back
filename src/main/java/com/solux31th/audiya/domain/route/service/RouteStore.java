@@ -21,10 +21,11 @@ public class RouteStore {
     private final TripService tripService;
     private final RouteRepository routeRepository;
 
-    // 다시 요청하면 이전 후보를 지우고 새로 저장한다
+    // 다시 요청하면 이전 후보를 지우고 새로 저장한다.
+    // 귀가 행을 잠가서, 귀가 시작과 동시에 와도 시작된 귀가의 선택 경로를 지우지 않게 한다
     @Transactional
     public List<Route> replaceCandidates(Long userId, Long tripId, List<Route> candidates) {
-        Trip trip = tripService.getOwnedTrip(userId, tripId);
+        Trip trip = tripService.getOwnedTripForUpdate(userId, tripId);
         if (trip.getStatus() != TripStatus.READY) {
             throw new BusinessException(TripErrorCode.TRIP_NOT_READY);
         }
