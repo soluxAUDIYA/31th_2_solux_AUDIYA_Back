@@ -15,6 +15,7 @@ import com.solux31th.audiya.global.exception.BusinessException;
 import com.solux31th.audiya.global.exception.CommonErrorCode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceException;
 import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -71,7 +72,7 @@ public class RiskEventService {
             } catch (DataIntegrityViolationException ex) {
                 return transaction.execute(status -> replay(tripId, request).orElseThrow(() -> ex));
             }
-        } catch (DataAccessException | TransactionException ex) {
+        } catch (DataAccessException | TransactionException | PersistenceException ex) {
             throw new BusinessException(EmergencyErrorCode.RISK_EVENT_UNAVAILABLE);
         }
     }

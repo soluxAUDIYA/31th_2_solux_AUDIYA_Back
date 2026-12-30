@@ -13,6 +13,7 @@ import com.solux31th.audiya.global.exception.BusinessException;
 import com.solux31th.audiya.global.exception.CommonErrorCode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.LockTimeoutException;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterAll;
@@ -170,6 +171,17 @@ class RiskEventServiceTest {
                         ex -> assertThat(ex.getErrorCode()).isEqualTo(EmergencyErrorCode.RISK_EVENT_UNAVAILABLE));
         verify(transactions).rollback(any());
         verify(transactions, never()).commit(any());
+    }
+
+    @Test
+    void lockTimeoutRollsBackAndReturnsUnavailable() {
+        when(em.find(Trip.class, 12L, LockModeType.PESSIMISTIC_WRITE)).thenThrow(new LockTimeoutException());
+        assertThatThrownBy(() -> service.receive(12L, request))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(EmergencyErrorCode.RISK_EVENT_UNAVAILABLE));
+        verify(transactions).rollback(any());
+        verify(transactions, never()).commit(any());
+        verifyNoInteractions(receipts, events, logs, notifications);
     }
 
     @Test
