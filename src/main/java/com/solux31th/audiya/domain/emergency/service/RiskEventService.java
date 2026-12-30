@@ -12,12 +12,21 @@ import com.solux31th.audiya.domain.emergency.repository.RiskEventReceiptReposito
 import com.solux31th.audiya.domain.trip.entity.Trip;
 import com.solux31th.audiya.domain.trip.entity.TripStatus;
 import com.solux31th.audiya.global.exception.BusinessException;
+import com.solux31th.audiya.global.exception.CommonErrorCode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
@@ -34,6 +43,8 @@ public class RiskEventService {
     private final RiskEventReceiptRepository receipts;
     private final SosNotificationService notifications;
     private final ObjectMapper mapper;
+    private final Validator validator;
+    private final PlatformTransactionManager transactionManager;
     private int initialWaitSeconds;
 
     @Value("${app.emergency.initial-wait-seconds:15}")
@@ -44,8 +55,28 @@ public class RiskEventService {
         initialWaitSeconds = seconds;
     }
 
-    @Transactional
+    // Trip 위치 저장 트랜잭션이 끝난 뒤 호출한다. 실패한 접수는 롤백 후 별도 트랜잭션에서 재조회한다.
     public RiskEventResponse receive(Long tripId, RiskEventRequest request) {
+        if (tripId == null || request == null || !validator.validate(request).isEmpty()) {
+            throw new BusinessException(CommonErrorCode.VALIDATION_FAILED);
+        }
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalTransactionStateException("위치 저장 트랜잭션 종료 후 위험 이벤트를 전달해 주세요.");
+        }
+
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        try {
+            try {
+                return transaction.execute(status -> receiveInTransaction(tripId, request));
+            } catch (DataIntegrityViolationException ex) {
+                return transaction.execute(status -> replay(tripId, request).orElseThrow(() -> ex));
+            }
+        } catch (DataAccessException | TransactionException ex) {
+            throw new BusinessException(EmergencyErrorCode.RISK_EVENT_UNAVAILABLE);
+        }
+    }
+
+    private RiskEventResponse receiveInTransaction(Long tripId, RiskEventRequest request) {
         Trip trip = em.find(Trip.class, tripId, LockModeType.PESSIMISTIC_WRITE);
         if (trip == null || trip.getDeletedAt() != null) {
             throw new BusinessException(EmergencyErrorCode.TRIP_NOT_FOUND);
@@ -73,7 +104,7 @@ public class RiskEventService {
         return receipts.save(new RiskEventReceipt(request.eventId(), tripId, payload, now, event)).response(false);
     }
 
-    public Optional<RiskEventResponse> replay(Long tripId, RiskEventRequest request) {
+    private Optional<RiskEventResponse> replay(Long tripId, RiskEventRequest request) {
         return receipts.findByEventId(request.eventId())
                 .map(saved -> saved.replay(tripId, mapper.writeValueAsString(request)));
     }

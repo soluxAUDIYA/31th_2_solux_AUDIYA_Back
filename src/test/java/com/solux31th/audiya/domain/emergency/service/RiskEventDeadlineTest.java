@@ -26,7 +26,7 @@ class RiskEventDeadlineTest {
         EmergencyEventRepository events = mock();
         EmergencyEventLogRepository logs = mock();
         SosNotificationService notifications = mock();
-        RiskEventService service = new RiskEventService(em, mock(), events, logs, mock(), notifications, mock());
+        RiskEventService service = new RiskEventService(em, mock(), events, logs, mock(), notifications, mock(), mock(), mock());
         EmergencyDeadlineScheduler scheduler = new EmergencyDeadlineScheduler(events, service);
 
         var first = deadline(1L, 11L);
