@@ -43,8 +43,11 @@ public class SecurityConfig {
                         .requestMatchers("/trips/**", "/places/**", "/search-histories/**", "/user-places/**",
                                 "/safety-facilities/**")
                         .authenticated()
-                        // 다른 도메인은 팀과 합의한 뒤 authenticated()로 바꾼다. 지금은 기존처럼 전체 허용
+                        // 비상연락처 API 로그인한 사용자만 호출
                         .requestMatchers("/contacts", "/contacts/**").authenticated()
+                        // 안전 설정 API 로그인한 사용자만 호출
+                        .requestMatchers("/settings", "/settings/**").authenticated()
+                        // 다른 도메인은 팀과 합의한 뒤 authenticated()로 바꾼다. 지금은 기존처럼 전체 허용
                         .anyRequest().permitAll());
                         
 
