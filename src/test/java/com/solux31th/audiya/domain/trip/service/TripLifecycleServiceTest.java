@@ -1,5 +1,7 @@
 package com.solux31th.audiya.domain.trip.service;
 
+import com.solux31th.audiya.domain.aicall.entity.AiCallEndReason;
+import com.solux31th.audiya.domain.aicall.service.AiCallService;
 import com.solux31th.audiya.domain.route.repository.RouteRepository;
 import com.solux31th.audiya.domain.trip.dto.request.TripEndRequest;
 import com.solux31th.audiya.domain.trip.dto.response.TripDetailResponse;
@@ -55,6 +57,9 @@ class TripLifecycleServiceTest {
 
     @Mock
     private TripReportRepository tripReportRepository;
+
+    @Mock
+    private AiCallService aiCallService;
 
     @InjectMocks
     private TripService tripService;
@@ -131,6 +136,7 @@ class TripLifecycleServiceTest {
         assertThat(response.status()).isEqualTo(TripStatus.COMPLETED);
         assertThat(response.tripReportId()).isEqualTo(7L);
         assertThat(response.endedAt()).isNotNull();
+        verify(aiCallService).endConnectedSessions(TRIP_ID, AiCallEndReason.TRIP_END);
     }
 
     @Test
@@ -143,6 +149,7 @@ class TripLifecycleServiceTest {
         assertThat(response.status()).isEqualTo(TripStatus.CANCELLED);
         assertThat(response.tripReportId()).isNull();
         verify(tripReportRepository, never()).save(any());
+        verify(aiCallService).endConnectedSessions(TRIP_ID, AiCallEndReason.TRIP_END);
     }
 
     @Test

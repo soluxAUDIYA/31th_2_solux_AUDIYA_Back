@@ -24,6 +24,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -119,7 +120,7 @@ class AiCallServiceTest {
     @Test
     void 종료가_늦어도_통화_시간은_세션에_허용한_시간까지만_기록한다() {
         AiCallSession session = AiCallSession.builder().userId(USER_ID).tripId(TRIP_ID).aiPersonaId(1L)
-                .model("gpt-realtime").startedAt(LocalDateTime.now().minusSeconds(120)).maxDurationSeconds(40).build();
+                .model("gpt-realtime").startedAt(LocalDateTime.now(ZoneId.of("Asia/Seoul")).minusSeconds(120)).maxDurationSeconds(40).build();
         ReflectionTestUtils.setField(session, "id", 100L);
         when(sessionRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(session));
 
@@ -131,7 +132,7 @@ class AiCallServiceTest {
     @Test
     void 재연결로_정리할_때도_세션에_허용한_시간까지만_기록한다() {
         AiCallSession session = AiCallSession.builder().userId(USER_ID).tripId(TRIP_ID).aiPersonaId(1L)
-                .model("gpt-realtime").startedAt(LocalDateTime.now().minusSeconds(120)).maxDurationSeconds(40).build();
+                .model("gpt-realtime").startedAt(LocalDateTime.now(ZoneId.of("Asia/Seoul")).minusSeconds(120)).maxDurationSeconds(40).build();
         when(sessionRepository.findByTripIdAndStatus(TRIP_ID, AiCallStatus.CONNECTED)).thenReturn(List.of(session));
 
         service.endConnectedSessions(TRIP_ID, AiCallEndReason.DISCONNECTED);
@@ -147,6 +148,17 @@ class AiCallServiceTest {
         session.end(AiCallEndReason.DISCONNECTED, LocalDateTime.now(), MAX_DURATION);
 
         assertThat(session.getDurationSeconds()).isEqualTo(MAX_DURATION);
+    }
+
+    @Test
+    void 허용_시간이_음수로_저장된_세션도_0초로_종료한다() {
+        AiCallSession session = AiCallSession.builder().userId(USER_ID).tripId(TRIP_ID).aiPersonaId(1L)
+                .model("gpt-realtime").startedAt(LocalDateTime.now().minusSeconds(30)).maxDurationSeconds(-1).build();
+
+        session.end(AiCallEndReason.DISCONNECTED, LocalDateTime.now(), MAX_DURATION);
+
+        assertThat(session.getStatus()).isEqualTo(AiCallStatus.ENDED);
+        assertThat(session.getDurationSeconds()).isZero();
     }
 
     @Test
