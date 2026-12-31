@@ -4,7 +4,7 @@ import com.solux31th.audiya.domain.auth.entity.User;
 import com.solux31th.audiya.domain.auth.repository.UserRepository;
 import com.solux31th.audiya.domain.contact.dto.request.ContactCreateRequest;
 import com.solux31th.audiya.domain.contact.dto.response.ContactResponse;
-import com.solux31th.audiya.domain.contact.dto.response.SosContactSource;
+import com.solux31th.audiya.domain.contact.dto.response.SosRecipient;
 import com.solux31th.audiya.domain.contact.entity.Contact;
 import com.solux31th.audiya.domain.contact.repository.ContactRepository;
 import com.solux31th.audiya.domain.contact.dto.request.ContactUpdateRequest;
@@ -201,13 +201,13 @@ public class ContactService {
   }
 
   // SOS sms 발송 대상 조회
-  public Optional<SosContactSource> findSosContact(Long userId) {
+  public Optional<SosRecipient> findSosContact(Long userId) {
     findUser(userId);
 
     return contactRepository
     .findFirstByUser_IdAndDeletedAtIsNullAndIsVerifiedTrueAndSmsEnabledTrueOrderByPriorityAscIdAsc(
       userId
     )
-    .map(contact -> new SosContactSource(contact.getId(), contact.getPhoneNumber(), contact.getPriority()));
+    .map(contact -> new SosRecipient(contact.getId(), contact.getPhoneNumber(), contact.getPriority()));
   }
 }
