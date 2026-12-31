@@ -59,4 +59,25 @@ public final class RedisKey {
     public static String loginFail(String phone) {
         return "login:fail:" + phone;
     }
+
+    // Contact 도메인 RedisKey
+    // Contact 인증번호와 실패 횟수 저장
+    public static String contactOtp(Long userId, String phone) {
+        return "otp:contact:" + userId + ":" + phone;
+    }
+
+    // Contact 인증번호 재발송 대기
+    public static String contactResend(Long userId, String phone) {
+        return "otp:contact:resend:" + userId + ":" + phone;
+    }
+
+    // Contact 인증 완료 토큰 (값: userId, phone 연결)
+    public static String contactVerified(String tokenHash) {
+        return "contact:verified:" + tokenHash;
+    }
+
+    // 사용자별 Contact 인증번호 발송 요청 횟수
+    public static String contactSmsUser(Long userId) {
+        return "sms:contact:user:" + userId;
+    }
 }

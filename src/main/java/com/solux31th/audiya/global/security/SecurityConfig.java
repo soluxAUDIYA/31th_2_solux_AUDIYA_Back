@@ -42,7 +42,9 @@ public class SecurityConfig {
                                 "/safety-facilities/**")
                         .authenticated()
                         // 다른 도메인은 팀과 합의한 뒤 authenticated()로 바꾼다. 지금은 기존처럼 전체 허용
+                        .requestMatchers("/contacts", "/contacts/**").authenticated()
                         .anyRequest().permitAll());
+                        
 
         return http.build();
     }
