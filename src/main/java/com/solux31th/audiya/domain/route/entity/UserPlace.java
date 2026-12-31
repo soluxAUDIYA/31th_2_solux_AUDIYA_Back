@@ -61,4 +61,36 @@ public class UserPlace extends BaseTimeEntity {
         this.latitude = latitude;
         this.longitude = longitude;
     }
+
+    public boolean isOwnedBy(Long userId) {
+        return this.userId.equals(userId);
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    // null인 값은 바꾸지 않는다 (PATCH)
+    public void update(PlaceType placeType, String placeName, String address,
+                       BigDecimal latitude, BigDecimal longitude) {
+        if (placeType != null) {
+            this.placeType = placeType;
+        }
+        if (placeName != null) {
+            this.placeName = placeName;
+        }
+        if (address != null) {
+            this.address = address;
+        }
+        if (latitude != null) {
+            this.latitude = latitude;
+        }
+        if (longitude != null) {
+            this.longitude = longitude;
+        }
+    }
+
+    public void delete(LocalDateTime now) {
+        this.deletedAt = now;
+    }
 }

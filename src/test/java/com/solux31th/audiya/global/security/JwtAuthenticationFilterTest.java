@@ -38,6 +38,7 @@ class JwtAuthenticationFilterTest {
 
         assertThat(authenticate(jwtProvider.createAccessToken(1L, 2L))).isNotNull()
                 .extracting(Authentication::getPrincipal).isEqualTo(1L);
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getDetails()).isEqualTo(2L);
     }
 
     @Test

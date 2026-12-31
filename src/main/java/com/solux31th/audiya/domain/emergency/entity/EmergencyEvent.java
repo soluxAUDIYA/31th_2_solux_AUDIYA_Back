@@ -1,6 +1,8 @@
 package com.solux31th.audiya.domain.emergency.entity;
 
+import com.solux31th.audiya.domain.emergency.exception.ReleaseErrorCode;
 import com.solux31th.audiya.global.entity.BaseTimeEntity;
+import com.solux31th.audiya.global.exception.BusinessException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -23,6 +25,22 @@ import java.time.Instant;
 public class EmergencyEvent extends BaseTimeEntity {
 
     public enum Status { WATCH, ESCALATED, RESOLVED }
+
+    public void releaseByButton(Long expectedVersion, Instant now) {
+        if (status != Status.WATCH || checkInDeadlineAt == null) {
+            throw new BusinessException(ReleaseErrorCode.RELEASE_CONFLICT);
+        }
+        if (!expectedVersion.equals(version)) {
+            throw new BusinessException(ReleaseErrorCode.VERSION_CONFLICT);
+        }
+        if (!now.isBefore(checkInDeadlineAt)) {
+            throw new BusinessException(ReleaseErrorCode.DEADLINE_PASSED);
+        }
+        status = Status.RESOLVED;
+        resolutionReason = "USER_CANCEL";
+        resolvedAt = now;
+        checkInDeadlineAt = null;
+    }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -61,6 +61,11 @@ public class User extends BaseTimeEntity {
         this.onboardingCompleted = false;
     }
 
+    // 닉네임 변경 (형식 검증은 요청 DTO에서 한다)
+    public void changeNickname(String nickname) {
+        this.nickname = nickname;
+    }
+
     // 비밀번호 변경 (BCrypt로 인코딩된 값을 받는다). 변경 시각을 기록하고, 이전에 발급한 토큰이 모두 무효가 되도록 버전을 올린다
     public void changePassword(String encodedPassword) {
         this.password = encodedPassword;
