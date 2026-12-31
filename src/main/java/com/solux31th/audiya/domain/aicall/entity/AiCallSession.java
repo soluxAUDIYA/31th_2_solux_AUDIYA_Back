@@ -122,7 +122,8 @@ public class AiCallSession extends BaseTimeEntity {
         this.endReason = reason;
         this.endedAt = now;
         int limit = maxDurationSeconds != null ? maxDurationSeconds : defaultMaxDurationSeconds;
-        this.durationSeconds = (int) Math.clamp(elapsed, 0L, (long) limit);
+        // 음수 허용 시간이 저장돼 있어도 종료는 실패하지 않아야 한다
+        this.durationSeconds = (int) Math.clamp(elapsed, 0L, (long) Math.max(limit, 0));
         return true;
     }
 }
