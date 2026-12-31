@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
 import com.solux31th.audiya.domain.contact.dto.request.ContactPriorityUpdateRequest;
 
 @Service
@@ -201,13 +200,15 @@ public class ContactService {
   }
 
   // SOS sms 발송 대상 조회
-  public Optional<SosRecipient> findSosContact(Long userId) {
+  public List<SosRecipient> findSosContact(Long userId) {
     findUser(userId);
 
     return contactRepository
-    .findFirstByUser_IdAndDeletedAtIsNullAndIsVerifiedTrueAndSmsEnabledTrueOrderByPriorityAscIdAsc(
+    .findAllByUser_IdAndDeletedAtIsNullAndIsVerifiedTrueAndSmsEnabledTrueOrderByPriorityAscIdAsc(
       userId
     )
-    .map(contact -> new SosRecipient(contact.getId(), contact.getPhoneNumber(), contact.getPriority()));
+    .stream()
+    .map(contact -> new SosRecipient(contact.getId(), contact.getPhoneNumber(), contact.getPriority()))
+    .toList();
   }
 }
