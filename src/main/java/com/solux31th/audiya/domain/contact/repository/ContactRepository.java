@@ -28,4 +28,9 @@ public interface ContactRepository extends JpaRepository<Contact, Long> {
     String phoneNumber,
     Long id
    );
+
+   Optional<Contact>
+   findFirstByUser_IdAndDeletedAtIsNullAndIsVerifiedTrueAndSmsEnabledTrueOrderByPriorityAscIdAsc(
+    Long id
+  );
 }
