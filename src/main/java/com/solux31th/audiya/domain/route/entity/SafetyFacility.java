@@ -8,6 +8,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -23,7 +24,10 @@ import java.time.LocalDateTime;
 // 안전 시설물 공공데이터 (ERD safety_facility). CCTV, 가로등
 @Getter
 @Entity
-@Table(name = "safety_facility")
+@Table(
+        name = "safety_facility",
+        indexes = @Index(name = "idx_safety_facility_lat_lng", columnList = "latitude, longitude")
+)
 @EntityListeners(AuditingEntityListener.class)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class SafetyFacility {

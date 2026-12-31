@@ -26,6 +26,18 @@ import java.time.Instant;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class EmergencyEventLog {
 
+    public static EmergencyEventLog release(EmergencyEvent event, String requestKey, String detail) {
+        EmergencyEventLog log = new EmergencyEventLog();
+        log.emergencyEventId = event.getId();
+        log.eventType = "SAFE_RESPONSE";
+        log.previousStatus = EmergencyEvent.Status.WATCH.name();
+        log.newStatus = event.getStatus();
+        log.sourceEventKey = requestKey;
+        log.occurredAt = event.getResolvedAt();
+        log.detail = detail;
+        return log;
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "emergency_event_log_id")
