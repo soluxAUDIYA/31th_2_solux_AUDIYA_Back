@@ -200,7 +200,7 @@ public class ContactService {
   }
 
   // SOS sms 발송 대상 조회
-  public List<SosRecipient> findSosContact(Long userId) {
+  public List<SosRecipient> findSosContacts(Long userId) {
     findUser(userId);
 
     return contactRepository
