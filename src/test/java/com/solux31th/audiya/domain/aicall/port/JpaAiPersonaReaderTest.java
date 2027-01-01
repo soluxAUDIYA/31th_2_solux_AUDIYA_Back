@@ -30,8 +30,8 @@ class JpaAiPersonaReaderTest {
             personaRepository, new AiCallProperties("ws://ai", "unused", 60, 300, 1800, "model", 1L));
 
     private final User user = mock(User.class);
-    private final AiPersona minji = new AiPersona(1L, "민지", "설명", "문구", null);
-    private final AiPersona dad = new AiPersona(2L, "아빠", "설명", "문구", null);
+    private final AiPersona minji = new AiPersona(1L, "민지", "설명", "문구", null, "coral");
+    private final AiPersona dad = new AiPersona(2L, "아빠", "설명", "문구", null, "ash");
 
     @Test
     void 선택한_페르소나를_돌려준다() {
@@ -62,7 +62,7 @@ class JpaAiPersonaReaderTest {
         when(nameRepository.findByUser_IdAndPersona_Id(USER_ID, 2L))
                 .thenReturn(Optional.of(new PersonaName(user, dad, "우리 아빠")));
 
-        assertThat(reader.findProfile(USER_ID, 2L)).isEqualTo(new PersonaProfile(2L, "우리 아빠", "문구", null));
+        assertThat(reader.findProfile(USER_ID, 2L)).isEqualTo(new PersonaProfile(2L, "우리 아빠", "문구", "ash"));
     }
 
     @Test

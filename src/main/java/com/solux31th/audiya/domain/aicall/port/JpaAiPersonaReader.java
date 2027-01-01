@@ -38,7 +38,7 @@ public class JpaAiPersonaReader implements AiPersonaReader {
     public PersonaProfile findProfile(Long userId, Long aiPersonaId) {
         AiPersona persona = findPersona(aiPersonaId);
         // voice는 persona 도메인에 컬럼이 생기면 연결한다 (#67). 그 전에는 AI 서버의 기본 목소리를 쓴다
-        return new PersonaProfile(persona.getId(), resolveName(userId, persona), persona.getPrompt(), null);
+        return new PersonaProfile(persona.getId(), resolveName(userId, persona), persona.getIntroLine(), persona.getVoice());
     }
 
     // 사용자가 바꾼 이름이 있으면 그 이름을 쓴다
