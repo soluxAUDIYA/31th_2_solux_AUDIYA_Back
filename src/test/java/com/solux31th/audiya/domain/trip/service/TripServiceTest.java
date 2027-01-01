@@ -1,5 +1,6 @@
 package com.solux31th.audiya.domain.trip.service;
 
+import com.solux31th.audiya.domain.aicall.service.AiCallService;
 import com.solux31th.audiya.domain.route.entity.Route;
 import com.solux31th.audiya.domain.route.entity.RouteType;
 import com.solux31th.audiya.domain.route.repository.RouteRepository;
@@ -9,6 +10,7 @@ import com.solux31th.audiya.domain.trip.dto.response.TripCreateResponse;
 import com.solux31th.audiya.domain.trip.entity.Trip;
 import com.solux31th.audiya.domain.trip.entity.TripStatus;
 import com.solux31th.audiya.domain.trip.exception.TripErrorCode;
+import com.solux31th.audiya.domain.trip.repository.TripReportRepository;
 import com.solux31th.audiya.domain.trip.repository.TripRepository;
 import com.solux31th.audiya.global.exception.BusinessException;
 import org.junit.jupiter.api.DisplayName;
@@ -46,6 +48,12 @@ class TripServiceTest {
 
     @Mock
     private RouteRepository routeRepository;
+
+    @Mock
+    private TripReportRepository tripReportRepository;
+
+    @Mock
+    private AiCallService aiCallService;
 
     @InjectMocks
     private TripService tripService;

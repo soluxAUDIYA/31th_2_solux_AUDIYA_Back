@@ -1,4 +1,4 @@
 package com.solux31th.audiya.domain.persona.dto.response;
 
-public class AiSettingResponse {
-}
+public record AiSettingResponse(Long personaId, String name,
+  String description, String prompt, String imageUrl) {}

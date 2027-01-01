@@ -154,6 +154,17 @@ class AiCallServiceTest {
     }
 
     @Test
+    void 허용_시간이_음수로_저장된_세션도_0초로_종료한다() {
+        AiCallSession session = AiCallSession.builder().userId(USER_ID).tripId(TRIP_ID).aiPersonaId(1L)
+                .model("gpt-realtime").startedAt(LocalDateTime.now().minusSeconds(30)).maxDurationSeconds(-1).build();
+
+        session.end(AiCallEndReason.DISCONNECTED, LocalDateTime.now(), MAX_DURATION);
+
+        assertThat(session.getStatus()).isEqualTo(AiCallStatus.ENDED);
+        assertThat(session.getDurationSeconds()).isZero();
+    }
+
+    @Test
     void 남은_시간이_없으면_AI_CALL_LIMIT_EXCEEDED() {
         givenTrip(TripStatus.IN_PROGRESS);
         when(sessionRepository.sumDurationSeconds(eq(USER_ID), any())).thenReturn(MONTHLY_LIMIT);

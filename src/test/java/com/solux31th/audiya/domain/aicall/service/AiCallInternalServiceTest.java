@@ -8,7 +8,7 @@ import com.solux31th.audiya.domain.aicall.entity.AiCallStatus;
 import com.solux31th.audiya.domain.aicall.exception.AiCallErrorCode;
 import com.solux31th.audiya.domain.aicall.port.AiPersonaReader;
 import com.solux31th.audiya.domain.aicall.port.PersonaProfile;
-import com.solux31th.audiya.domain.aicall.port.StubSafetySettingReader;
+import com.solux31th.audiya.domain.aicall.port.SafetySettingReader;
 import com.solux31th.audiya.domain.aicall.repository.AiCallSessionRepository;
 import com.solux31th.audiya.global.exception.BusinessException;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,7 +34,7 @@ class AiCallInternalServiceTest {
     private final AiCallProperties properties = new AiCallProperties(
             "ws://localhost:8000", "secret", 60, 300, 1800, "gpt-realtime", 1L);
     private final AiCallInternalService service =
-            new AiCallInternalService(repository, personaReader, new StubSafetySettingReader(), properties);
+            new AiCallInternalService(repository, personaReader, mock(SafetySettingReader.class), properties);
 
     private AiCallSession session;
 
