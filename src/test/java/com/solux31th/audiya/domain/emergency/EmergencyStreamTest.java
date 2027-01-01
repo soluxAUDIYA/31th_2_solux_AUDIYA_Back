@@ -9,6 +9,7 @@ import com.solux31th.audiya.domain.trip.entity.Trip;
 import com.solux31th.audiya.domain.trip.entity.TripStatus;
 import com.solux31th.audiya.domain.trip.repository.TripRepository;
 import com.solux31th.audiya.global.exception.BusinessException;
+import com.solux31th.audiya.global.exception.CommonErrorCode;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -32,7 +33,8 @@ class EmergencyStreamTest {
     void checksOwnerBeforeComparingCursor() {
         givenTrip();
         assertThatThrownBy(() -> service.streamUpdate(9L, 12L, "12:0"))
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(CommonErrorCode.NOT_FOUND));
         verifyNoInteractions(events, logs);
     }
 
@@ -61,6 +63,33 @@ class EmergencyStreamTest {
         var sent = escalated("12:11", "SENT");
         assertThat(pending.eventsSince(null)).containsExactly("ESCALATED", "NOTIFICATION_UPDATED");
         assertThat(sent.eventsSince(pending)).containsExactly("NOTIFICATION_UPDATED");
+    }
+
+    @Test
+    void distinguishesCheckInAndCountdownWithSameDeadline() {
+        var pending = watch("12:1", "PENDING", List.of("OFF_ROUTE"));
+        var repeated = watch("12:2", "PENDING", List.of("OFF_ROUTE"));
+        var stopped = watch("12:3", "PENDING", List.of("OFF_ROUTE", "STOPPED"));
+        var countdown = watch("12:4", "NO_RESPONSE", List.of("OFF_ROUTE", "STOPPED"));
+
+        assertThat(pending.eventsSince(null)).containsExactly("CHECK_IN");
+        assertThat(repeated.eventsSince(pending)).isEmpty();
+        assertThat(stopped.eventsSince(repeated)).containsExactly("SYNC");
+        assertThat(countdown.eventsSince(stopped)).containsExactly("COUNTDOWN_STARTED");
+        assertThat(countdown.eventsSince(null)).containsExactly("COUNTDOWN_STARTED");
+        assertThat(escalated("12:5", "QUEUED").eventsSince(countdown))
+                .containsExactly("ESCALATED", "NOTIFICATION_UPDATED");
+    }
+
+    @Test
+    void retryWithoutNotificationChangeDoesNotSendUpdate() {
+        assertThat(escalated("12:12", "SENT").eventsSince(escalated("12:11", "SENT"))).isEmpty();
+    }
+
+    private EmergencySnapshot watch(String id, String status, List<String> triggers) {
+        return new EmergencySnapshot(id, new EmergencyStateResponse(12L, 41L, "WATCH", 3L,
+                status, Instant.EPOCH, Instant.EPOCH.plusSeconds(25), Instant.now(),
+                triggers, "NOT_REQUESTED"), false);
     }
 
     private Trip givenTrip() {

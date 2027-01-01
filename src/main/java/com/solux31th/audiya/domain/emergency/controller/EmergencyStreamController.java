@@ -1,5 +1,6 @@
 package com.solux31th.audiya.domain.emergency.controller;
 
+import com.solux31th.audiya.domain.auth.repository.UserRepository;
 import com.solux31th.audiya.domain.emergency.service.EmergencyService;
 import com.solux31th.audiya.domain.emergency.service.EmergencySnapshot;
 import com.solux31th.audiya.global.exception.BusinessException;
@@ -31,6 +32,7 @@ public class EmergencyStreamController {
 
     private final EmergencyService service;
     private final JwtProvider jwt;
+    private final UserRepository users;
 
     @GetMapping(value = "/trips/{tripId}/emergency/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> subscribe(
@@ -67,12 +69,21 @@ public class EmergencyStreamController {
         // 이미 닫힌 SSE 연결에는 JSON 오류를 쓸 수 없다.
     }
 
+    // 연결 이후에는 인증 필터가 다시 실행되지 않으므로 만료·비밀번호 변경·탈퇴를 확인한다.
+    private boolean isCurrentUser(String token, Long userId) {
+        return jwt.parse(token)
+                .filter(claims -> userId.equals(claims.userId()))
+                .flatMap(claims -> users.findActiveCredentialVersion(userId)
+                        .filter(version -> version == claims.credentialVersion()))
+                .isPresent();
+    }
+
     private void stream(SseEmitter emitter, Long userId, Long tripId, String token, String cursor,
                         EmergencySnapshot initial) {
         boolean current = !initial.ended() && initial.id().equals(cursor);
         EmergencySnapshot previous = current ? initial : null;
         Optional<EmergencySnapshot> update = current ? Optional.empty() : Optional.of(initial);
-        int idle = 0;
+        int idle = current ? 5 : 0;
         try {
             while (!Thread.currentThread().isInterrupted()) {
                 if (update.isPresent()) {
@@ -91,12 +102,17 @@ public class EmergencyStreamController {
                     }
                     previous = snapshot;
                     cursor = snapshot.id();
-                    idle = 1;
-                } else if (idle++ % 5 == 0) {
-                    emitter.send(SseEmitter.event().comment("keep-alive"));
+                    if (!events.isEmpty()) {
+                        idle = 0;
+                    }
                 }
+                if (idle == 5) {
+                    emitter.send(SseEmitter.event().comment("keep-alive"));
+                    idle = 0;
+                }
+                idle++;
                 Thread.sleep(1000);
-                if (jwt.parseUserId(token).filter(userId::equals).isEmpty()) {
+                if (!isCurrentUser(token, userId)) {
                     break;
                 }
                 update = service.streamUpdate(userId, tripId, cursor);
