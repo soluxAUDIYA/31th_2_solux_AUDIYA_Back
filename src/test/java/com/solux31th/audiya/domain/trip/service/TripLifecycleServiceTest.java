@@ -1,5 +1,7 @@
 package com.solux31th.audiya.domain.trip.service;
 
+import com.solux31th.audiya.domain.route.entity.Route;
+import com.solux31th.audiya.domain.route.entity.RouteType;
 import com.solux31th.audiya.domain.aicall.entity.AiCallEndReason;
 import com.solux31th.audiya.domain.aicall.service.AiCallService;
 import com.solux31th.audiya.domain.route.repository.RouteRepository;
@@ -88,12 +90,26 @@ class TripLifecycleServiceTest {
     @DisplayName("READY 귀가를 시작하면 IN_PROGRESS가 되고 시작 시각이 기록된다")
     void startTrip_success() {
         given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip(USER_ID)));
-        given(routeRepository.findByTripIdAndSelectedTrue(TRIP_ID)).willReturn(Optional.empty());
+        Route route = Route.builder().tripId(TRIP_ID).routeType(RouteType.SAFE).build();
+        ReflectionTestUtils.setField(route, "id", 31L);
+        given(routeRepository.findByTripIdAndSelectedTrue(TRIP_ID)).willReturn(Optional.of(route));
 
         TripStartResponse response = tripService.startTrip(USER_ID, TRIP_ID);
 
         assertThat(response.status()).isEqualTo(TripStatus.IN_PROGRESS);
+        assertThat(response.routeId()).isEqualTo(31L);
         assertThat(response.startedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("경로를 선택하지 않으면 시작할 수 없다")
+    void startTrip_withoutRoute() {
+        given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip(USER_ID)));
+        given(routeRepository.findByTripIdAndSelectedTrue(TRIP_ID)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> tripService.startTrip(USER_ID, TRIP_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(TripErrorCode.ROUTE_NOT_SELECTED);
     }
 
     @Test
@@ -200,7 +216,9 @@ class TripLifecycleServiceTest {
     @DisplayName("시작·종료는 잠금 조회를 쓰고, 상세 조회는 잠금 없이 조회한다")
     void lockOnlyForStateChange() {
         given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip(USER_ID)));
-        given(routeRepository.findByTripIdAndSelectedTrue(TRIP_ID)).willReturn(Optional.empty());
+        Route route = Route.builder().tripId(TRIP_ID).routeType(RouteType.SAFE).build();
+        ReflectionTestUtils.setField(route, "id", 31L);
+        given(routeRepository.findByTripIdAndSelectedTrue(TRIP_ID)).willReturn(Optional.of(route));
 
         tripService.startTrip(USER_ID, TRIP_ID);
 
