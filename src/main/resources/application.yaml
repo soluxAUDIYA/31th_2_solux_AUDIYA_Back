@@ -44,6 +44,14 @@ app:
     monthly-limit-seconds: 1800
     realtime-model: gpt-realtime-2.1-mini
     default-persona-id: 1
+  sms:
+    # local: 보내지 않고 로그만 출력 / solapi: 실제 발송
+    provider: ${SMS_PROVIDER:local}
+    solapi:
+      api-key: ${SOLAPI_API_KEY:}
+      api-secret: ${SOLAPI_API_SECRET:}
+      # 솔라피에 등록한 발신번호
+      from: ${SOLAPI_SENDER:}
   internal:
     # 32자 이상. AI 서버가 /internal/** 를 호출할 때 X-Internal-Key 헤더에 넣는 값
     api-key: ${INTERNAL_API_KEY}
