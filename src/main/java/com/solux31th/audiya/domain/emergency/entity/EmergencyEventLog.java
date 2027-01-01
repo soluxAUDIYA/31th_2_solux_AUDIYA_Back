@@ -73,11 +73,16 @@ public class EmergencyEventLog {
 
     public static EmergencyEventLog record(Long eventId, String type, String previousStatus,
                                            String key, Instant now, String detail) {
+        return record(eventId, type, previousStatus, EmergencyEvent.Status.ESCALATED, key, now, detail);
+    }
+
+    public static EmergencyEventLog record(Long eventId, String type, String previousStatus,
+                                           EmergencyEvent.Status status, String key, Instant now, String detail) {
         EmergencyEventLog log = new EmergencyEventLog();
         log.emergencyEventId = eventId;
         log.eventType = type;
         log.previousStatus = previousStatus;
-        log.newStatus = EmergencyEvent.Status.ESCALATED;
+        log.newStatus = status;
         log.sourceEventKey = key;
         log.occurredAt = now;
         log.detail = detail;
