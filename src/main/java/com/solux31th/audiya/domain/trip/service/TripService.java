@@ -1,5 +1,7 @@
 package com.solux31th.audiya.domain.trip.service;
 
+import com.solux31th.audiya.domain.aicall.entity.AiCallEndReason;
+import com.solux31th.audiya.domain.aicall.service.AiCallService;
 import com.solux31th.audiya.domain.route.entity.Route;
 import com.solux31th.audiya.domain.route.repository.RouteRepository;
 import com.solux31th.audiya.domain.trip.dto.request.TripCreateRequest;
@@ -47,6 +49,7 @@ public class TripService {
     private final TripRepository tripRepository;
     private final RouteRepository routeRepository;
     private final TripReportRepository tripReportRepository;
+    private final AiCallService aiCallService;
 
     @Transactional
     public TripCreateResponse createTrip(Long userId, TripCreateRequest request) {
@@ -90,8 +93,10 @@ public class TripService {
         if (trip.getStatus() != TripStatus.READY) {
             throw new BusinessException(TripErrorCode.TRIP_NOT_READY);
         }
-        // TODO: 경로 선택 기능(4단계) 이후 선택한 경로가 없으면 ROUTE_NOT_SELECTED로 막는다.
         Long routeId = findSelectedRouteId(tripId);
+        if (routeId == null) {
+            throw new BusinessException(TripErrorCode.ROUTE_NOT_SELECTED);
+        }
 
         trip.start(LocalDateTime.now());
         return TripStartResponse.of(trip, routeId);
@@ -108,6 +113,7 @@ public class TripService {
         LocalDateTime now = LocalDateTime.now();
         if (request.endType() == TripEndType.CANCELLED) {
             trip.cancel(now);
+            aiCallService.endConnectedSessions(tripId, AiCallEndReason.TRIP_END);
             return TripEndResponse.of(trip, null);
         }
 
@@ -115,6 +121,7 @@ public class TripService {
             throw new BusinessException(TripErrorCode.TRIP_NOT_IN_PROGRESS);
         }
         trip.complete(now);
+        aiCallService.endConnectedSessions(tripId, AiCallEndReason.TRIP_END);
         TripReport report = tripReportRepository.save(createReport(trip));
         return TripEndResponse.of(trip, report.getId());
     }
@@ -136,14 +143,14 @@ public class TripService {
         return TripDetailResponse.of(trip, route, report);
     }
 
-    // 조회용. 존재하지 않거나 삭제된 귀가는 404, 다른 사용자의 귀가는 403
-    Trip getOwnedTrip(Long userId, Long tripId) {
+    // 조회용. 존재하지 않거나 삭제된 귀가는 404, 다른 사용자의 귀가는 403. route 도메인에서도 사용한다
+    public Trip getOwnedTrip(Long userId, Long tripId) {
         return checkOwned(tripRepository.findById(tripId), userId);
     }
 
     // 상태 변경용. 행 잠금을 건 뒤 상태를 확인하므로, 동시에 온 시작·취소·도착 요청 중
     // 먼저 커밋한 요청만 성공하고 뒤 요청은 바뀐 상태를 보고 기존 400 오류로 끝난다.
-    Trip getOwnedTripForUpdate(Long userId, Long tripId) {
+    public Trip getOwnedTripForUpdate(Long userId, Long tripId) {
         return checkOwned(tripRepository.findByIdForUpdate(tripId), userId);
     }
 

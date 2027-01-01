@@ -23,7 +23,7 @@ public interface TripRepository extends JpaRepository<Trip, Long> {
     // 귀가 기록 목록 (정렬은 Pageable로 전달)
     Page<Trip> findByUserIdAndDeletedAtIsNull(Long userId, Pageable pageable);
 
-    // 상태를 바꾸는 요청(시작·종료)용 조회. 행 잠금(SELECT ... FOR UPDATE)을 걸어
+    // 상태를 바꾸는 요청(귀가 시작·종료, AI 통화 시작)용 조회. 행 잠금(SELECT ... FOR UPDATE)을 걸어
     // 같은 귀가에 대한 요청이 동시에 오면 먼저 온 요청이 커밋할 때까지 뒤 요청이 기다린다.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from Trip t where t.id = :tripId")

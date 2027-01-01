@@ -6,6 +6,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -14,10 +15,14 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 
-// 사고 다발 구역 공공데이터 (ERD accident_zone)
+// 사고 다발 구역 공공데이터 (ERD accident_zone, 원천: 공공데이터포털 전국교통사고다발지역표준데이터)
+// zone_type = 사고유형구분, external_id = 사고지역관리번호, boundary = 사고다발지역폴리곤정보
 @Getter
 @Entity
-@Table(name = "accident_zone")
+@Table(
+        name = "accident_zone",
+        indexes = @Index(name = "idx_accident_zone_center", columnList = "center_lat, center_lng")
+)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class AccidentZone extends BaseTimeEntity {
 
@@ -54,8 +59,10 @@ public class AccidentZone extends BaseTimeEntity {
     @Column(name = "center_lng", precision = 10, scale = 7)
     private BigDecimal centerLng;
 
-    // TODO: boundary POLYGON(SRID 4326) 컬럼은 공간 타입 의존성(hibernate-spatial) 도입 여부를 팀과 정한 뒤 추가한다.
-    //  그 전까지 구역 판정은 center_lat, center_lng 기준으로 처리한다.
+    // 사고다발지역 폴리곤 (전국교통사고다발지역표준데이터의 "사고다발지역폴리곤정보" 원문, WGS84).
+    // 공간 타입 의존성(hibernate-spatial) 도입 전까지 TEXT로 저장하고 AccidentZonePolygon에서 읽는다.
+    @Column(name = "boundary", columnDefinition = "TEXT")
+    private String boundary;
 
     @Column(name = "base_year")
     private Integer baseYear;
@@ -63,7 +70,7 @@ public class AccidentZone extends BaseTimeEntity {
     @Builder
     private AccidentZone(String zoneType, String externalId, String spotName, String regionName,
                          Integer occurrenceCount, Integer casualtyCount, Integer deathCount,
-                         BigDecimal centerLat, BigDecimal centerLng, Integer baseYear) {
+                         BigDecimal centerLat, BigDecimal centerLng, String boundary, Integer baseYear) {
         this.zoneType = zoneType;
         this.externalId = externalId;
         this.spotName = spotName;
@@ -73,6 +80,7 @@ public class AccidentZone extends BaseTimeEntity {
         this.deathCount = deathCount;
         this.centerLat = centerLat;
         this.centerLng = centerLng;
+        this.boundary = boundary;
         this.baseYear = baseYear;
     }
 }

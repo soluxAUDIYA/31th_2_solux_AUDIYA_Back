@@ -85,4 +85,12 @@ public class Route {
         this.path = path;
         this.selected = false;
     }
+
+    public void select() {
+        this.selected = true;
+    }
+
+    public void unselect() {
+        this.selected = false;
+    }
 }
