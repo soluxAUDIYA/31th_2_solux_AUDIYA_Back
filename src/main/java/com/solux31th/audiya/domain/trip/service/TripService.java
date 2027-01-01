@@ -1,5 +1,7 @@
 package com.solux31th.audiya.domain.trip.service;
 
+import com.solux31th.audiya.domain.aicall.entity.AiCallEndReason;
+import com.solux31th.audiya.domain.aicall.service.AiCallService;
 import com.solux31th.audiya.domain.route.entity.Route;
 import com.solux31th.audiya.domain.route.repository.RouteRepository;
 import com.solux31th.audiya.domain.trip.dto.request.TripCreateRequest;
@@ -47,6 +49,7 @@ public class TripService {
     private final TripRepository tripRepository;
     private final RouteRepository routeRepository;
     private final TripReportRepository tripReportRepository;
+    private final AiCallService aiCallService;
 
     @Transactional
     public TripCreateResponse createTrip(Long userId, TripCreateRequest request) {
@@ -108,6 +111,7 @@ public class TripService {
         LocalDateTime now = LocalDateTime.now();
         if (request.endType() == TripEndType.CANCELLED) {
             trip.cancel(now);
+            aiCallService.endConnectedSessions(tripId, AiCallEndReason.TRIP_END);
             return TripEndResponse.of(trip, null);
         }
 
@@ -115,6 +119,7 @@ public class TripService {
             throw new BusinessException(TripErrorCode.TRIP_NOT_IN_PROGRESS);
         }
         trip.complete(now);
+        aiCallService.endConnectedSessions(tripId, AiCallEndReason.TRIP_END);
         TripReport report = tripReportRepository.save(createReport(trip));
         return TripEndResponse.of(trip, report.getId());
     }

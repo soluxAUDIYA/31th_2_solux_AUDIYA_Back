@@ -38,6 +38,8 @@ public class SecurityConfig {
                         .requestMatchers("/users/**").authenticated()
                         // 나머지 인증 API (가입, 로그인, 재발급, 비밀번호 재설정)와 Swagger는 누구나 호출
                         .requestMatchers("/auth/**").permitAll()
+                        // AI 통화는 로그인한 사용자만 호출
+                        .requestMatchers("/ai-calls/**").authenticated()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         // 귀가·경로 API는 로그인한 사용자만 호출
                         .requestMatchers("/trips/**", "/places/**", "/search-histories/**", "/user-places/**",
