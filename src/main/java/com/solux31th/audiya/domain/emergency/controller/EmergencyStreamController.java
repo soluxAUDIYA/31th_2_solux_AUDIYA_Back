@@ -1,0 +1,113 @@
+package com.solux31th.audiya.domain.emergency.controller;
+
+import com.solux31th.audiya.domain.emergency.service.EmergencyService;
+import com.solux31th.audiya.domain.emergency.service.EmergencySnapshot;
+import com.solux31th.audiya.global.exception.BusinessException;
+import com.solux31th.audiya.global.exception.CommonErrorCode;
+import com.solux31th.audiya.global.response.ApiResponse;
+import com.solux31th.audiya.global.security.JwtProvider;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.io.IOException;
+import java.util.Optional;
+
+@Slf4j
+@RestController
+@RequiredArgsConstructor
+public class EmergencyStreamController {
+
+    private final EmergencyService service;
+    private final JwtProvider jwt;
+
+    @GetMapping(value = "/trips/{tripId}/emergency/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> subscribe(
+            @AuthenticationPrincipal Long userId, @PathVariable Long tripId,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "Last-Event-ID", required = false) String lastId) {
+        if (authorization == null || !authorization.startsWith("Bearer ") || userId == null) {
+            throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
+        }
+        var initial = service.streamUpdate(userId, tripId, null).orElseThrow();
+        SseEmitter emitter = new SseEmitter(300_000L);
+        Thread worker = Thread.ofVirtual().unstarted(() ->
+                stream(emitter, userId, tripId, authorization.substring("Bearer ".length()), lastId, initial));
+        emitter.onCompletion(worker::interrupt);
+        emitter.onTimeout(() -> {
+            worker.interrupt();
+            emitter.complete();
+        });
+        emitter.onError(error -> worker.interrupt());
+        worker.start();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header("X-Accel-Buffering", "no").body(emitter);
+    }
+
+    // SSE 전용 Accept 헤더로도 연결 전 오류는 공통 JSON 형식으로 전달한다.
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ApiResponse<Void>> handleError(BusinessException error) {
+        return ResponseEntity.status(error.getErrorCode().getStatus()).contentType(MediaType.APPLICATION_JSON)
+                .body(ApiResponse.error(error.getErrorCode(), error.getMessage()));
+    }
+
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void disconnected() {
+        // 이미 닫힌 SSE 연결에는 JSON 오류를 쓸 수 없다.
+    }
+
+    private void stream(SseEmitter emitter, Long userId, Long tripId, String token, String cursor,
+                        EmergencySnapshot initial) {
+        boolean current = !initial.ended() && initial.id().equals(cursor);
+        EmergencySnapshot previous = current ? initial : null;
+        Optional<EmergencySnapshot> update = current ? Optional.empty() : Optional.of(initial);
+        int idle = 0;
+        try {
+            while (!Thread.currentThread().isInterrupted()) {
+                if (update.isPresent()) {
+                    EmergencySnapshot snapshot = update.get();
+                    var events = snapshot.eventsSince(previous);
+                    for (String event : events) {
+                        String id = event.equals(events.getLast()) ? snapshot.id() : snapshot.id() + ":sos";
+                        if (id.equals(cursor) && !snapshot.ended()) {
+                            continue;
+                        }
+                        emitter.send(SseEmitter.event().id(id).name(event)
+                                .data(snapshot.state(), MediaType.APPLICATION_JSON));
+                    }
+                    if (snapshot.ended()) {
+                        break;
+                    }
+                    previous = snapshot;
+                    cursor = snapshot.id();
+                    idle = 1;
+                } else if (idle++ % 5 == 0) {
+                    emitter.send(SseEmitter.event().comment("keep-alive"));
+                }
+                Thread.sleep(1000);
+                if (jwt.parseUserId(token).filter(userId::equals).isEmpty()) {
+                    break;
+                }
+                update = service.streamUpdate(userId, tripId, cursor);
+            }
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        } catch (IOException disconnected) {
+            return;
+        } catch (RuntimeException error) {
+            log.warn("긴급 상태 스트림 종료: {}", error.getClass().getSimpleName());
+        }
+        emitter.complete();
+    }
+}
