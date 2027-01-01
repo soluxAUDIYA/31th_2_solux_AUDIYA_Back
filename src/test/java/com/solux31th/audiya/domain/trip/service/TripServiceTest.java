@@ -1,5 +1,6 @@
 package com.solux31th.audiya.domain.trip.service;
 
+import com.solux31th.audiya.domain.aicall.service.AiCallService;
 import com.solux31th.audiya.domain.route.entity.Route;
 import com.solux31th.audiya.domain.route.entity.RouteType;
 import com.solux31th.audiya.domain.route.repository.RouteRepository;
@@ -50,6 +51,9 @@ class TripServiceTest {
 
     @Mock
     private TripReportRepository tripReportRepository;
+
+    @Mock
+    private AiCallService aiCallService;
 
     @InjectMocks
     private TripService tripService;
