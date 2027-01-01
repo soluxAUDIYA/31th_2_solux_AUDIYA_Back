@@ -37,6 +37,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     .filter(this::isCurrentVersion)
                     .ifPresent(claims -> {
                         var authentication = new UsernamePasswordAuthenticationToken(claims.userId(), null, List.of());
+                        // 쓰기 시점에 다시 확인할 수 있게 토큰의 비밀번호 버전을 함께 담는다
+                        authentication.setDetails(claims.credentialVersion());
                         SecurityContextHolder.getContext().setAuthentication(authentication);
                     });
         }

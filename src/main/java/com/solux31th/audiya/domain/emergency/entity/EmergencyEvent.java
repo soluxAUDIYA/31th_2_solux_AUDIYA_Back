@@ -24,6 +24,8 @@ import java.time.Instant;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class EmergencyEvent extends BaseTimeEntity {
 
+    public static final int COUNTDOWN_SECONDS = 10;
+
     public enum Status { WATCH, ESCALATED, RESOLVED }
 
     public void releaseByButton(Long expectedVersion, Instant now) {
@@ -72,6 +74,32 @@ public class EmergencyEvent extends BaseTimeEntity {
 
     @Column(length = 500)
     private String recordingObjectKey;
+
+    public static EmergencyEvent watch(Long tripId, String triggerType, Instant occurredAt,
+                                       Instant requestedAt, int initialWaitSeconds) {
+        EmergencyEvent event = new EmergencyEvent();
+        event.tripId = tripId;
+        event.triggerType = triggerType;
+        event.occurredAt = occurredAt;
+        event.status = Status.WATCH;
+        event.checkInDeadlineAt = requestedAt.plusSeconds(initialWaitSeconds).plusSeconds(COUNTDOWN_SECONDS);
+        return event;
+    }
+
+    public Instant countdownStartsAt() {
+        return checkInDeadlineAt.minusSeconds(COUNTDOWN_SECONDS);
+    }
+
+    public boolean due(Instant now) {
+        return status == Status.WATCH && checkInDeadlineAt != null && !now.isBefore(checkInDeadlineAt);
+    }
+
+    public void endWithTrip(Instant now) {
+        status = Status.RESOLVED;
+        resolvedAt = now;
+        resolutionReason = "TRIP_END";
+        checkInDeadlineAt = null;
+    }
 
     public static EmergencyEvent manualSos(Long tripId, Instant now) {
         EmergencyEvent event = new EmergencyEvent();

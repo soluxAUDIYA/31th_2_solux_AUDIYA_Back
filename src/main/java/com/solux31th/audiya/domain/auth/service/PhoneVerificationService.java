@@ -16,6 +16,11 @@ import com.solux31th.audiya.global.sms.SmsSendRequest;
 import com.solux31th.audiya.global.sms.SmsSendResult;
 import com.solux31th.audiya.global.sms.SmsService;
 import com.solux31th.audiya.global.util.CryptoUtil;
+import com.solux31th.audiya.domain.contact.dto.request.ContactVerificationSendRequest;
+import com.solux31th.audiya.domain.contact.dto.response.ContactVerificationSendResponse;
+import com.solux31th.audiya.domain.contact.dto.request.ContactVerificationConfirmRequest;
+import com.solux31th.audiya.domain.contact.dto.response.ContactVerificationTokenResponse;
+import com.solux31th.audiya.domain.contact.exception.ContactException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -28,7 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
 
 // 전화번호 인증 (가입, 비밀번호 재설정의 인증번호 발송, 확인)
 // Redis 저장 구조
@@ -49,6 +53,9 @@ public class PhoneVerificationService {
     private static final Duration IP_WINDOW = Duration.ofHours(1);
     private static final Duration VERIFIED_TOKEN_TTL = Duration.ofMinutes(30);
     private static final Duration RESET_TOKEN_TTL = Duration.ofMinutes(10);
+    private static final Duration CONTACT_VERIFIED_TOKEN_TTL = Duration.ofMinutes(30);
+    private static final Duration CONTACT_USER_WINDOW = Duration.ofHours(1);
+    private static final int CONTACT_USER_LIMIT = 20;
     private static final int DAILY_LIMIT = 10;
     private static final int IP_LIMIT = 20;
     private static final int MAX_FAILS = 5;
@@ -110,22 +117,19 @@ public class PhoneVerificationService {
     // 인증번호 용도별 키와 문자 내용
     // hideRegistration: 가입 여부를 숨기는 용도. 발송 실패와 인증 실패를 가입되지 않은 번호와 같은 응답으로 돌려준다
     private enum Purpose {
-        SIGNUP(SmsMessageType.SIGNUP_OTP, RedisKey::signupOtp, RedisKey::signupResend,
+        SIGNUP(SmsMessageType.SIGNUP_OTP,
                 "[어디야] 인증번호는 %s입니다. 3분 안에 입력해 주세요.", false),
-        PASSWORD_RESET(SmsMessageType.PASSWORD_RESET_OTP, RedisKey::resetOtp, RedisKey::resetResend,
-                "[어디야] 비밀번호 재설정 인증번호는 %s입니다. 3분 안에 입력해 주세요.", true);
+        PASSWORD_RESET(SmsMessageType.PASSWORD_RESET_OTP, 
+                "[어디야] 비밀번호 재설정 인증번호는 %s입니다. 3분 안에 입력해 주세요.", true),
+        CONTACT(SmsMessageType.GUARDIAN_OTP,
+                "[어디야] 비상연락처 인증번호는 %s입니다. 3분 안에 입력해 주세요.", false );
 
         private final SmsMessageType messageType;
-        private final Function<String, String> otpKey;
-        private final Function<String, String> resendKey;
         private final String messageFormat;
         private final boolean hideRegistration;
 
-        Purpose(SmsMessageType messageType, Function<String, String> otpKey,
-                Function<String, String> resendKey, String messageFormat, boolean hideRegistration) {
+        Purpose(SmsMessageType messageType, String messageFormat, boolean hideRegistration) {
             this.messageType = messageType;
-            this.otpKey = otpKey;
-            this.resendKey = resendKey;
             this.messageFormat = messageFormat;
             this.hideRegistration = hideRegistration;
         }
@@ -203,11 +207,56 @@ public class PhoneVerificationService {
         }
     }
 
+    // 비상연락처 사용자별 제한 검사
+    private void checkContactUserLimit(Long userId) {
+        long count = incrementWithExpire(
+            RedisKey.contactSmsUser(userId),
+            CONTACT_USER_WINDOW
+        );
+    
+        if (count > CONTACT_USER_LIMIT) {
+            throw new BusinessException(CommonErrorCode.TOO_MANY_REQUESTS);
+        }
+    }
+
+    // 인증 용도에 맞게 서버에서 만든 Redis 키 전달
+    private record OtpKeys(
+        String otpKey,
+        String resendKey
+    ) {}
+
+    // 로그인 유저 ID 없이 사용하는 가입, 비밀번호 재설정용 키
+    private OtpKeys createPhoneOtpKeys(Purpose purpose, String phone) {
+        return switch (purpose) {
+            case SIGNUP -> new OtpKeys(
+                RedisKey.signupOtp(phone),
+                RedisKey.signupResend(phone)
+            );
+            case PASSWORD_RESET -> new OtpKeys(
+                RedisKey.resetOtp(phone),
+                RedisKey.resetResend(phone)
+            );
+            // 호출 방지용
+            case CONTACT -> throw new IllegalArgumentException(
+                "연락처 인증은 사용자 ID가 포함된 Redis 키를 전달해야 합니다."
+            );
+        };
+    }
+
+    // 기존 호출을 받아 Redis 키를 준비
+    private PhoneVerificationSendResponse sendCode(String phone, Purpose purpose, boolean deliver) {
+        // keys 생성
+        OtpKeys keys = createPhoneOtpKeys(purpose, phone);
+        
+        return sendCode(phone, purpose, deliver, keys); 
+    }
+
+    // 전달받은 키로 실제 발송 처리(keys를 추가 인자로 받음)
     // 재전송 잠금과 일일 한도를 확인한 뒤 인증번호를 저장하고 문자를 보낸다
     // deliver가 false면 잠금과 횟수만 적용하고 인증번호 저장과 발송은 하지 않는다
-    private PhoneVerificationSendResponse sendCode(String phone, Purpose purpose, boolean deliver) {
+    private PhoneVerificationSendResponse sendCode(String phone, Purpose purpose, boolean deliver, OtpKeys keys) {        
         // 재전송 잠금: 이미 있으면 30초가 지나지 않은 것
-        String resendKey = purpose.resendKey.apply(phone);
+        String resendKey = keys.resendKey(); // 변경
         Boolean locked = redis.opsForValue().setIfAbsent(resendKey, "1", RESEND_INTERVAL);
         if (!Boolean.TRUE.equals(locked)) {
             throw new BusinessException(AuthErrorCode.SMS_RESEND_TOO_SOON);
@@ -228,7 +277,7 @@ public class PhoneVerificationService {
         }
 
         // 인증번호와 실패 횟수를 한 번에 저장한다 (기존 값은 덮어쓴다)
-        String otpKey = purpose.otpKey.apply(phone);
+        String otpKey = keys.otpKey(); // 변경 
         String code = CryptoUtil.randomCode6();
         String codeHash = hashCode(phone, code);
         redis.opsForHash().putAll(otpKey, Map.of(
@@ -247,10 +296,11 @@ public class PhoneVerificationService {
         } catch (RuntimeException e) {
             // 문자 이력 저장 등에서 예외가 나도, 가입 여부를 숨기는 용도에서는 가입되지 않은 번호와 같은 응답을 준다
             // 다른 용도는 기존처럼 예외를 그대로 던진다
+            // sms 발송 중 예외 발생 시 실패한 otp가 redis에 남을 수 있음 -> 삭제 먼저
+            deleteIfSameCode(otpKey, codeHash);
             if (!purpose.hideRegistration) {
                 throw e;
             }
-            deleteIfSameCode(otpKey, codeHash);
             log.warn("인증번호 문자 발송 중 오류가 발생했습니다. type={}", purpose.messageType, e);
             return response;
         }
@@ -273,11 +323,18 @@ public class PhoneVerificationService {
         return response;
     }
 
-    // 존재 확인, 횟수 확인, 비교, 삭제를 Redis에서 한 번에 처리한다 (동시 요청이 중간에 끼어들 수 없다)
     private void verifyCode(Purpose purpose, String phone, String code) {
+        // keys 생성
+        OtpKeys keys = createPhoneOtpKeys(purpose, phone);
+
+        verifyCode(purpose, phone, code, keys);
+    }
+
+    // 존재 확인, 횟수 확인, 비교, 삭제를 Redis에서 한 번에 처리한다 (동시 요청이 중간에 끼어들 수 없다)
+    private void verifyCode(Purpose purpose, String phone, String code, OtpKeys keys) {
         Long result = redis.execute(
                 VERIFY_SCRIPT,
-                List.of(purpose.otpKey.apply(phone)),
+                List.of(keys.otpKey()),
                 hashCode(phone, code),
                 String.valueOf(MAX_FAILS));
 
@@ -311,4 +368,116 @@ public class PhoneVerificationService {
         Long count = redis.execute(INCREMENT_WITH_TTL_SCRIPT, List.of(key), String.valueOf(ttl.toMillis()));
         return count == null ? 0 : count;
     }
+
+    // 로그인 유저 확인 메서드
+    private void requireActiveUser(Long userId) {
+        if (userId == null) {
+            throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
+        }
+    
+        userRepository.findById(userId)
+            .filter(user -> user.getDeletedAt() == null)
+            .orElseThrow(() ->
+                new BusinessException(CommonErrorCode.UNAUTHORIZED)
+            );
+    }
+
+    // 비상연락처 등록/수정 전에 전화번호 인증
+    // 발송
+    public ContactVerificationSendResponse sendContactCode(
+        Long userId,
+        ContactVerificationSendRequest request,
+        String clientIp
+    ) {
+        requireActiveUser(userId);
+        checkContactUserLimit(userId);
+        checkIpLimit(clientIp);
+
+        String phone = request.phoneNumber();
+
+        OtpKeys keys = new OtpKeys(
+            RedisKey.contactOtp(userId, phone),
+            RedisKey.contactResend(userId, phone)
+        );
+
+        PhoneVerificationSendResponse result;
+
+        try {
+            result = sendCode(phone, Purpose.CONTACT, true, keys);
+        } catch (BusinessException exception) {
+            throw toContactException(exception);
+        }
+
+        return new ContactVerificationSendResponse(
+            result.expiresInSeconds(),
+            result.resendAvailableInSeconds()
+        );
+    }
+
+    // 비상연락처 인증번호 확인 후 등록, 수정에 사용할 토큰 발급
+    public ContactVerificationTokenResponse confirmContactCode(
+        Long userId,
+        ContactVerificationConfirmRequest request
+    ) {
+        requireActiveUser(userId);
+    
+        String phone = request.phoneNumber();
+    
+        OtpKeys keys = new OtpKeys(
+            RedisKey.contactOtp(userId, phone),
+            RedisKey.contactResend(userId, phone)
+        );
+    
+        // 성공하면 인증번호 삭제
+        try {
+            verifyCode(Purpose.CONTACT, phone, request.code(), keys);
+        } catch (BusinessException exception) {
+            throw toContactException(exception);
+        }
+    
+        String token = CryptoUtil.randomToken();
+        String tokenHash = CryptoUtil.sha256Hex(token);
+    
+        // 토큰을 인증한 유저와 전화번호에 연결
+        // 이후 등록/수정 시 이 값을 비교
+        String verifiedValue = userId + ":" + phone;
+    
+        redis.opsForValue().set(
+            RedisKey.contactVerified(tokenHash),
+            verifiedValue,
+            CONTACT_VERIFIED_TOKEN_TTL
+        );
+    
+        return new ContactVerificationTokenResponse(
+            token,
+            (int) CONTACT_VERIFIED_TOKEN_TTL.toSeconds()
+        );
+    }
+    
+    // 연락처용 오류 변환
+    private BusinessException toContactException(BusinessException exception) {
+        if (exception.getErrorCode() == AuthErrorCode.CODE_EXPIRED) {
+            return new BusinessException(ContactException.CONTACT_CODE_EXPIRED);
+        }
+        if (exception.getErrorCode() == AuthErrorCode.CODE_MISMATCH) {
+            return new BusinessException(ContactException.CONTACT_CODE_MISMATCH);
+        }
+        if (exception.getErrorCode() == AuthErrorCode.CODE_ATTEMPTS_EXCEEDED) {
+            return new BusinessException(
+                ContactException.CONTACT_CODE_ATTEMPTS_EXCEEDED
+            );
+        }
+        if (exception.getErrorCode() == AuthErrorCode.SMS_RESEND_TOO_SOON) {
+            return new BusinessException(ContactException.CONTACT_SMS_RESEND_TOO_SOON);
+        }
+        if (exception.getErrorCode() == AuthErrorCode.SMS_SEND_FAILED) {
+            return new BusinessException(ContactException.CONTACT_SMS_SEND_FAILED);
+        }
+    
+        // 공통 발송 한도 초과 등은 원래 오류를 유지
+        return exception;
+    }
+
+
 }
+
