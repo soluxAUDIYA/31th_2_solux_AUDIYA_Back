@@ -44,6 +44,9 @@ app:
     monthly-limit-seconds: 1800
     realtime-model: gpt-realtime-2.1-mini
     default-persona-id: 1
+  internal:
+    # 32자 이상. AI 서버가 /internal/** 를 호출할 때 X-Internal-Key 헤더에 넣는 값
+    api-key: ${INTERNAL_API_KEY}
   # TMAP (SK open API). 키는 환경변수로만 넣는다
   tmap:
     base-url: https://apis.openapi.sk.com
@@ -53,7 +56,5 @@ app:
       # 지도: 이 반경 안의 시설은 하나씩, 바깥(최대 500m)은 격자로 묶어서 내려준다
       detail-radius-m: 300
       cluster-cell-m: 100
-#   internal:
-#     api-key: ${INTERNAL_API_KEY}
 #   ai-server:
 #     url: ${AI_SERVER_URL}

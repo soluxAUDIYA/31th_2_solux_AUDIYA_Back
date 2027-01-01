@@ -57,6 +57,15 @@ class JpaAiPersonaReaderTest {
     }
 
     @Test
+    void 통화에_저장한_페르소나의_설정을_바꾼_이름으로_돌려준다() {
+        when(personaRepository.findById(2L)).thenReturn(Optional.of(dad));
+        when(nameRepository.findByUser_IdAndPersona_Id(USER_ID, 2L))
+                .thenReturn(Optional.of(new PersonaName(user, dad, "우리 아빠")));
+
+        assertThat(reader.findProfile(USER_ID, 2L)).isEqualTo(new PersonaProfile(2L, "우리 아빠", "문구", null));
+    }
+
+    @Test
     void 기본_페르소나가_없으면_PERSONA_NOT_FOUND() {
         assertThatThrownBy(() -> reader.findPersonaFor(USER_ID))
                 .isInstanceOfSatisfying(BusinessException.class,

@@ -30,15 +30,30 @@ public class JpaAiPersonaReader implements AiPersonaReader {
         AiPersona persona = settingRepository.findByUser_Id(userId)
                 .map(AiSetting::getPersona)
                 .orElseGet(this::findDefaultPersona);
-        // 사용자가 바꾼 이름이 있으면 그 이름을 쓴다
-        String name = nameRepository.findByUser_IdAndPersona_Id(userId, persona.getId())
+        return new PersonaSnapshot(persona.getId(), resolveName(userId, persona));
+    }
+
+    @Override
+    @Transactional(readOnly = true, noRollbackFor = BusinessException.class)
+    public PersonaProfile findProfile(Long userId, Long aiPersonaId) {
+        AiPersona persona = findPersona(aiPersonaId);
+        // voice는 persona 도메인에 컬럼이 생기면 연결한다 (#67). 그 전에는 AI 서버의 기본 목소리를 쓴다
+        return new PersonaProfile(persona.getId(), resolveName(userId, persona), persona.getPrompt(), null);
+    }
+
+    // 사용자가 바꾼 이름이 있으면 그 이름을 쓴다
+    private String resolveName(Long userId, AiPersona persona) {
+        return nameRepository.findByUser_IdAndPersona_Id(userId, persona.getId())
                 .map(PersonaName::getName)
                 .orElse(persona.getDefaultName());
-        return new PersonaSnapshot(persona.getId(), name);
     }
 
     private AiPersona findDefaultPersona() {
-        return personaRepository.findById(properties.defaultPersonaId())
+        return findPersona(properties.defaultPersonaId());
+    }
+
+    private AiPersona findPersona(Long personaId) {
+        return personaRepository.findById(personaId)
                 .orElseThrow(() -> new BusinessException(PersonaException.PERSONA_NOT_FOUND));
     }
 }

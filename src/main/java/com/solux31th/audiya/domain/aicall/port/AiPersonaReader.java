@@ -8,4 +8,7 @@ public interface AiPersonaReader {
 
     // 사용자가 고른 페르소나. 설정이 없으면 기본 페르소나를 돌려준다
     PersonaSnapshot findPersonaFor(Long userId);
+
+    // 통화에 저장한 페르소나의 설정. 이름은 사용자가 바꾼 이름을 쓴다
+    PersonaProfile findProfile(Long userId, Long aiPersonaId);
 }
