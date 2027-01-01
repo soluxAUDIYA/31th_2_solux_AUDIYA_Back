@@ -57,7 +57,7 @@ class ManualSosControllerTest {
     @BeforeEach
     void setUp() {
         var emergency = new EmergencyService(null, events, logs);
-        var notifications = new SosNotificationService(mock(), null, null, null, logs, Runnable::run);
+        var notifications = new SosNotificationService(mock(), null, null, null, logs, Runnable::run, new tools.jackson.databind.ObjectMapper(), mock());
         var service = new ManualSosService(em, emergency, events, logs, notifications, new JsonMapper());
         mvc = MockMvcBuilders.standaloneSetup(new ManualSosController(service))
                 .setControllerAdvice(new GlobalExceptionHandler())

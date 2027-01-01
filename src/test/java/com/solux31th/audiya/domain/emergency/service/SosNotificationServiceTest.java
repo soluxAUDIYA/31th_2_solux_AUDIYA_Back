@@ -13,6 +13,7 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
 
 import java.util.List;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,6 +27,7 @@ class SosNotificationServiceTest {
     private final SmsService sms = mock();
     private final EmergencyEventLogRepository logs = mock();
     private final TaskExecutor executor = mock();
+    private final SosResolutionNotificationService resolution = mock();
     private final SosNotificationService service;
     private final EmergencyEvent event = mock();
 
@@ -33,7 +35,7 @@ class SosNotificationServiceTest {
     SosNotificationServiceTest() {
         ObjectProvider<SosContactSource> contacts = mock(ObjectProvider.class);
         when(contacts.getIfAvailable()).thenReturn(source);
-        service = new SosNotificationService(contacts, links, publisher, sms, logs, executor);
+        service = new SosNotificationService(contacts, links, publisher, sms, logs, executor, new ObjectMapper(), resolution);
         when(event.getId()).thenReturn(10L);
         when(event.getTripId()).thenReturn(12L);
     }
@@ -92,6 +94,7 @@ class SosNotificationServiceTest {
         task.getValue().run();
         verify(sms, times(2)).send(any());
         verify(logs).save(argThat(log -> expected.equals(log.getEventType())
-                && "sos-result:10".equals(log.getSourceEventKey())));
+                && "sos-result:10".equals(log.getSourceEventKey()) && log.getDetail().contains("sentTokenIds")));
+        verify(resolution).onSosFinished(10L);
     }
 }

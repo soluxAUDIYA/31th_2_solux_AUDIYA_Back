@@ -29,13 +29,13 @@ public class EmergencyEvent extends BaseTimeEntity {
     public enum Status { WATCH, ESCALATED, RESOLVED }
 
     public void releaseByButton(Long expectedVersion, Instant now) {
-        if (status != Status.WATCH || checkInDeadlineAt == null) {
+        if (status != Status.ESCALATED && (status != Status.WATCH || checkInDeadlineAt == null)) {
             throw new BusinessException(ReleaseErrorCode.RELEASE_CONFLICT);
         }
         if (!expectedVersion.equals(version)) {
             throw new BusinessException(ReleaseErrorCode.VERSION_CONFLICT);
         }
-        if (!now.isBefore(checkInDeadlineAt)) {
+        if (status == Status.WATCH && !now.isBefore(checkInDeadlineAt)) {
             throw new BusinessException(ReleaseErrorCode.DEADLINE_PASSED);
         }
         status = Status.RESOLVED;
