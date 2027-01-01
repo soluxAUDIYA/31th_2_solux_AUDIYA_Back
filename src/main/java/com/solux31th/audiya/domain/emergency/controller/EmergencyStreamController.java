@@ -7,6 +7,8 @@ import com.solux31th.audiya.global.exception.BusinessException;
 import com.solux31th.audiya.global.exception.CommonErrorCode;
 import com.solux31th.audiya.global.response.ApiResponse;
 import com.solux31th.audiya.global.security.JwtProvider;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.CacheControl;
@@ -14,6 +16,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -33,16 +37,21 @@ public class EmergencyStreamController {
     private final EmergencyService service;
     private final JwtProvider jwt;
     private final UserRepository users;
+    private final RequestAttributeSecurityContextRepository requestContexts =
+            new RequestAttributeSecurityContextRepository();
 
     @GetMapping(value = "/trips/{tripId}/emergency/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> subscribe(
             @AuthenticationPrincipal Long userId, @PathVariable Long tripId,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
-            @RequestHeader(value = "Last-Event-ID", required = false) String lastId) {
+            @RequestHeader(value = "Last-Event-ID", required = false) String lastId,
+            HttpServletRequest request, HttpServletResponse response) {
         if (authorization == null || !authorization.startsWith("Bearer ") || userId == null) {
             throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
         }
         var initial = service.streamUpdate(userId, tripId, null).orElseThrow();
+        // SSE 완료 시 같은 요청의 비동기 디스패치에서도 최초 인증 정보를 복원한다.
+        requestContexts.saveContext(SecurityContextHolder.getContext(), request, response);
         SseEmitter emitter = new SseEmitter(300_000L);
         Thread worker = Thread.ofVirtual().unstarted(() ->
                 stream(emitter, userId, tripId, authorization.substring("Bearer ".length()), lastId, initial));
