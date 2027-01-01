@@ -15,6 +15,7 @@ public enum GuardianErrorCode implements ErrorCode {
     DATA_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "조회 정보를 확인할 수 없습니다."),
     INVALID_PAGINATION(HttpStatus.BAD_REQUEST, "조회 조건이 올바르지 않습니다."),
     TRIP_NOT_FOUND(HttpStatus.NOT_FOUND, "귀가 정보를 찾을 수 없습니다."),
+    EMERGENCY_NOT_FOUND(HttpStatus.NOT_FOUND, "긴급 사건을 찾을 수 없습니다."),
     TRIP_NOT_COMPLETED(HttpStatus.CONFLICT, "귀가가 완료되지 않았습니다.");
     private final HttpStatus status;
     private final String message;
