@@ -69,6 +69,24 @@ app:
       accident-fallback-radius-m: 100
       # 위험구역 판정에 쓰는 사고유형: 사고유형구분에 이 단어가 들어간 것만 (보행자 관련). 비우면 전체 사용
       accident-zone-keywords: 보행,어린이
+  trip:
+    tracking:
+      # 앱은 약 5초마다 위치를 보낸다. 판정은 서버에서 한다 (구현 세부 기준 1번)
+      # 경로 이탈: 경로선에서 50m 넘게 벗어난 상태가 연속 2회. 중간에 한 번이라도 돌아오면 0으로 리셋
+      off-route-distance-m: 50
+      off-route-count: 2
+      # GPS accuracy가 이 값(m)보다 나쁘면 accuracy × 2를 이탈 기준 거리로 쓴다
+      accuracy-threshold-m: 25
+      # 직전 위치와 비교해 이 속도를 넘으면 튄 값으로 보고 판정에 쓰지 않는다
+      max-speed-mps: 10
+      # 장시간 정지: 반경 20m 안에서 속도 0.5m/s 미만으로 180초 지속 (목적지 근처는 제외)
+      stop-radius-m: 20
+      stop-speed-mps: 0.5
+      stop-seconds: 180
+      arrival-radius-m: 50
+      # 경로에 예상 시간이 없을 때 쓰는 보행 속도
+      walking-speed-mps: 1.1
+      # 테스트할 때는 off-route-distance-m: 20, stop-seconds: 30 정도로 낮춰서 확인한다
 #   internal:
 #     api-key: ${INTERNAL_API_KEY}
 #   ai-server:
