@@ -10,6 +10,11 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.List;
 
 @Configuration
 @EnableWebSecurity
@@ -26,7 +31,8 @@ public class SecurityConfig {
             HttpSecurity http,
             @Value("${app.internal.api-key}") String internalApiKey,
             @Value("${app.jwt.secret}") String jwtSecret,
-            @Value("${app.ai-call.ticket-secret}") String ticketSecret) throws Exception {
+            @Value("${app.ai-call.ticket-secret}") String ticketSecret,
+            @Value("${app.cors.allowed-origins:http://localhost:5173}") List<String> allowedOrigins) throws Exception {
         // 환경변수가 없으면 값이 치환되지 않은 채로 들어오므로, 이 경우도 시작할 때 막는다
         if (internalApiKey.startsWith("${")
                 || internalApiKey.length() < MIN_INTERNAL_KEY_LENGTH) {
@@ -36,6 +42,8 @@ public class SecurityConfig {
             throw new IllegalStateException("INTERNAL_API_KEY는 JWT_SECRET, AI_CALL_TICKET_SECRET과 다른 값으로 설정해 주세요.");
         }
         http
+                // 브라우저에서 프론트가 호출할 수 있게 허용한다. preflight(OPTIONS)는 인증 전에 처리된다
+                .cors(cors -> cors.configurationSource(corsConfigurationSource(allowedOrigins)))
                 // REST API 서버이므로 CSRF, 폼 로그인, HTTP Basic은 사용하지 않는다
                 .csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -73,5 +81,20 @@ public class SecurityConfig {
                         
 
         return http.build();
+    }
+
+    // /internal/** 은 AI 서버만 호출하므로 어떤 출처도 허용하지 않는다 (먼저 등록한 패턴이 우선한다)
+    static CorsConfigurationSource corsConfigurationSource(List<String> allowedOrigins) {
+        CorsConfiguration config = new CorsConfiguration();
+        config.setAllowedOrigins(allowedOrigins);
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
+        // 보호자 화면의 guardian_session 쿠키를 주고받는다
+        config.setAllowCredentials(true);
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/internal/**", new CorsConfiguration());
+        source.registerCorsConfiguration("/**", config);
+        return source;
     }
 }

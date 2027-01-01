@@ -52,6 +52,9 @@ app:
       api-secret: ${SOLAPI_API_SECRET:}
       # 솔라피에 등록한 발신번호
       from: ${SOLAPI_SENDER:}
+  cors:
+    # 브라우저에서 API를 호출할 수 있는 프론트 주소. 여러 개면 쉼표로 구분한다
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   internal:
     # 32자 이상. AI 서버가 /internal/** 를 호출할 때 X-Internal-Key 헤더에 넣는 값
     api-key: ${INTERNAL_API_KEY}

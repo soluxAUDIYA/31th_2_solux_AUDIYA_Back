@@ -98,9 +98,13 @@ class SolapiSmsSenderTest {
 
     @Test
     void 응답이_늦으면_실패_결과가_된다() {
+        // 시간 초과 설정이 없으면 성공하는 응답을 늦게 보낸다
+        responseBody = """
+                {"messageList":[{"messageId":"M1","statusCode":"2000"}]}
+                """;
         delayMillis = 1500;
 
-        assertThat(sender.send("01011112222", "테스트").success()).isFalse();
+        assertThat(sender.send("01011112222", "테스트").errorCode()).isEqualTo("PROVIDER_ERROR");
     }
 
     @Test
