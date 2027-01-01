@@ -9,6 +9,7 @@ import com.solux31th.audiya.domain.aicall.entity.AiCallSession;
 import com.solux31th.audiya.domain.aicall.exception.AiCallErrorCode;
 import com.solux31th.audiya.domain.aicall.port.AiPersonaReader;
 import com.solux31th.audiya.domain.aicall.port.SafetySettingReader;
+import com.solux31th.audiya.domain.aicall.port.UserCallNameReader;
 import com.solux31th.audiya.domain.aicall.repository.AiCallSessionRepository;
 import com.solux31th.audiya.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ public class AiCallInternalService {
     private final AiCallSessionRepository aiCallSessionRepository;
     private final AiPersonaReader aiPersonaReader;
     private final SafetySettingReader safetySettingReader;
+    private final UserCallNameReader userCallNameReader;
     private final AiCallProperties properties;
 
     // 통화 설정 조회. 이미 끝난 통화에는 설정을 주지 않는다
@@ -41,6 +43,7 @@ public class AiCallInternalService {
         Integer allowed = session.getMaxDurationSeconds();
         return new AiCallContextResponse(
                 session.getId(),
+                userCallNameReader.findFor(session.getUserId()).orElse(null),
                 aiPersonaReader.findProfile(session.getUserId(), session.getAiPersonaId()),
                 session.getModel(),
                 allowed != null ? allowed : properties.maxDurationSeconds(),

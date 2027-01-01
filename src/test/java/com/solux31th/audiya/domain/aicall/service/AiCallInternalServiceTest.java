@@ -9,6 +9,7 @@ import com.solux31th.audiya.domain.aicall.exception.AiCallErrorCode;
 import com.solux31th.audiya.domain.aicall.port.AiPersonaReader;
 import com.solux31th.audiya.domain.aicall.port.PersonaProfile;
 import com.solux31th.audiya.domain.aicall.port.SafetySettingReader;
+import com.solux31th.audiya.domain.aicall.port.UserCallNameReader;
 import com.solux31th.audiya.domain.aicall.repository.AiCallSessionRepository;
 import com.solux31th.audiya.global.exception.BusinessException;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,10 +32,11 @@ class AiCallInternalServiceTest {
 
     private final AiCallSessionRepository repository = mock(AiCallSessionRepository.class);
     private final AiPersonaReader personaReader = mock(AiPersonaReader.class);
+    private final UserCallNameReader userCallNameReader = mock(UserCallNameReader.class);
     private final AiCallProperties properties = new AiCallProperties(
             "ws://localhost:8000", "secret", 60, 300, 1800, "gpt-realtime", 1L);
     private final AiCallInternalService service =
-            new AiCallInternalService(repository, personaReader, mock(SafetySettingReader.class), properties);
+            new AiCallInternalService(repository, personaReader, mock(SafetySettingReader.class), userCallNameReader, properties);
 
     private AiCallSession session;
 
@@ -49,6 +51,7 @@ class AiCallInternalServiceTest {
         when(repository.findById(10L)).thenReturn(Optional.of(session));
         when(repository.findByIdForUpdate(10L)).thenReturn(Optional.of(session));
         when(personaReader.findProfile(1L, 3L)).thenReturn(new PersonaProfile(3L, "민지", "프롬프트", null));
+        when(userCallNameReader.findFor(1L)).thenReturn(Optional.of("다은"));
     }
 
     private AiCallCompleteRequest report(String reason, long tokens) {
@@ -59,6 +62,7 @@ class AiCallInternalServiceTest {
     void 진행_중인_통화의_설정을_조회한다() {
         var context = service.getContext(10L);
 
+        assertThat(context.userName()).isEqualTo("다은");
         assertThat(context.persona().name()).isEqualTo("민지");
         assertThat(context.maxDurationSeconds()).isEqualTo(120);
         assertThat(context.safety()).isNull();
