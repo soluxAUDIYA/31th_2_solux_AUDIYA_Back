@@ -1,4 +1,13 @@
 package com.solux31th.audiya.domain.contact.dto.request;
 
-public class ContactVerificationSendRequest {
-}
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+
+public record ContactVerificationSendRequest (
+  @NotBlank(message = "전화번호는 필수입니다.")
+  @Pattern(
+    regexp = "^01[016789][0-9]{7,8}$",
+    message = "전화번호는 하이픈 없이 올바른 휴대전화 번호로 입력해 주세요."
+  )
+  String phoneNumber
+) {}
