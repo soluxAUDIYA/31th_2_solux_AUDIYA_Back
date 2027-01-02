@@ -14,6 +14,7 @@ import com.solux31th.audiya.domain.trip.entity.Trip;
 import com.solux31th.audiya.domain.trip.entity.TripStatus;
 import com.solux31th.audiya.domain.trip.repository.TripRepository;
 import com.solux31th.audiya.global.exception.BusinessException;
+import com.solux31th.audiya.global.sms.SmsSendRequest;
 import com.solux31th.audiya.global.sms.SmsSendResult;
 import com.solux31th.audiya.global.sms.SmsService;
 import jakarta.persistence.EntityManager;
@@ -22,7 +23,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -144,6 +147,51 @@ class ArrivalNotificationTest {
         assertThat(service.receive(12L, REQUEST)).contains(first);
         verify(em).persist(any(ArrivalDelivery.class));
         verify(contacts).select(7L);
+    }
+
+    @Test
+    void queuesAllEligibleContactsAndRechecksConsentBeforeMockSending() {
+        var sos = mock(SosContactSource.class);
+        var beans = new StaticListableBeanFactory();
+        beans.addBean("sosContacts", sos);
+        var source = new SosBasedArrivalContactSource(beans.getBeanProvider(SosContactSource.class));
+        when(provider.getIfAvailable()).thenReturn(source);
+        when(provider.getObject()).thenReturn(source);
+        var first = new SosContactSource.Recipient(3L, "01000000000");
+        var second = new SosContactSource.Recipient(4L, "01000000001");
+        var third = new SosContactSource.Recipient(5L, "01000000002");
+        when(sos.eligibleContacts(7L)).thenReturn(List.of(first, second, third));
+        when(links.reportAvailable()).thenReturn(true);
+
+        assertThat(service.receive(12L, REQUEST).orElseThrow().notificationStatus()).isEqualTo("QUEUED");
+        var jobs = ArgumentCaptor.forClass(ArrivalDelivery.class);
+        verify(em, times(3)).persist(jobs.capture());
+        assertThat(jobs.getAllValues()).extracting(ArrivalDelivery::getContactId).containsExactly(3L, 4L, 5L);
+
+        // 두 번째 연락처가 수신을 해제한 상황을 재현한다.
+        when(sos.eligibleContacts(7L)).thenReturn(List.of(first, third));
+        var deliveries = mock(ArrivalDeliveryRepository.class);
+        var trips = mock(TripRepository.class);
+        var sms = mock(SmsService.class);
+        when(trips.findById(12L)).thenReturn(Optional.of(trip));
+        when(deliveries.claim(anyString(), any())).thenReturn(1);
+        when(links.issueReport(12L, 3L, first.phoneNumber()))
+                .thenReturn(new GuardianLinkService.Link(8L, "https://example.invalid/report"));
+        when(links.issueReport(12L, 5L, third.phoneNumber()))
+                .thenReturn(new GuardianLinkService.Link(9L, "https://example.invalid/report"));
+        when(sms.send(any())).thenReturn(SmsSendResult.success("mock-message"));
+
+        var dispatcher = new ArrivalDispatcher(deliveries, trips, provider, links, sms);
+        jobs.getAllValues().forEach(dispatcher::dispatch);
+        var requests = ArgumentCaptor.forClass(SmsSendRequest.class);
+        verify(sms, times(2)).send(requests.capture());
+        assertThat(requests.getAllValues()).extracting(SmsSendRequest::phoneNumber)
+                .containsExactly(first.phoneNumber(), third.phoneNumber());
+        verify(links, never()).issueReport(eq(12L), eq(4L), anyString());
+        verify(deliveries).finish("arrival:12:4", "FAILED", null, "NO_ELIGIBLE_CONTACT");
+        verify(deliveries).finish(eq("arrival:12:3"), eq("SENT"), any(Instant.class), isNull());
+        verify(deliveries).finish(eq("arrival:12:5"), eq("SENT"), any(Instant.class), isNull());
+        verify(sos, times(4)).eligibleContacts(7L);
     }
 
     @Test
