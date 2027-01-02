@@ -19,7 +19,6 @@ import com.solux31th.audiya.domain.trip.repository.TripReportRepository;
 import com.solux31th.audiya.domain.trip.repository.TripRepository;
 import com.solux31th.audiya.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
@@ -47,9 +46,6 @@ public class GuardianDataSource implements GuardianQuerySource, GuardianReportSo
     private final TripReportRepository reports;
     private final RouteRepository routes;
     private final ObjectMapper mapper;
-
-    @Value("${app.emergency.trip-zone:Asia/Seoul}")
-    private ZoneId tripZone;
 
     @Override
     public GuardianAlertResponse getCurrentAlert(GuardianAccessToken token) {
@@ -154,14 +150,14 @@ public class GuardianDataSource implements GuardianQuerySource, GuardianReportSo
 
     // 종료 이후에 기록된 위치는 이전 SOS 링크로 노출하지 않는다.
     private GuardianAlertResponse.Location location(Trip trip, EmergencyEvent event) {
-        LocalDateTime cutoff = LocalDateTime.now(tripZone);
+        LocalDateTime cutoff = LocalDateTime.now(ZoneId.systemDefault());
         if (trip.getStatus() == TripStatus.COMPLETED || trip.getStatus() == TripStatus.CANCELLED) {
             if (trip.getEndedAt() == null) return null;
             if (trip.getEndedAt().isBefore(cutoff)) cutoff = trip.getEndedAt();
         }
         if (event != null && event.getStatus() == EmergencyEvent.Status.RESOLVED) {
             if (event.getResolvedAt() == null) return null;
-            LocalDateTime resolved = LocalDateTime.ofInstant(event.getResolvedAt(), tripZone);
+            LocalDateTime resolved = LocalDateTime.ofInstant(event.getResolvedAt(), ZoneId.systemDefault());
             if (resolved.isBefore(cutoff)) cutoff = resolved;
         }
         return locations.findLatest(trip.getId(), cutoff)
@@ -221,7 +217,7 @@ public class GuardianDataSource implements GuardianQuerySource, GuardianReportSo
     }
 
     private Instant instant(LocalDateTime time) {
-        return time == null ? null : time.atZone(tripZone).toInstant();
+        return time == null ? null : time.atZone(ZoneId.systemDefault()).toInstant();
     }
 
     private Long asLong(Integer value) {

@@ -27,6 +27,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import java.util.TimeZone;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -40,7 +41,7 @@ class GuardianDataSourceTest {
     private final TripReportRepository reports = mock(TripReportRepository.class);
     private final RouteRepository routes = mock(RouteRepository.class);
     private final GuardianDataSource source = new GuardianDataSource(trips, users, events, logs, locations, reports, routes, new ObjectMapper());
-    private final ZoneId zone = ZoneId.of("Asia/Seoul");
+    private final ZoneId zone = ZoneId.systemDefault();
     private final Instant now = Instant.parse("2026-12-20T12:00:00Z");
     private final LocalDateTime local = LocalDateTime.ofInstant(now, zone);
     private final GuardianAccessToken sos = GuardianAccessToken.emergency("hash", 1L, 10L, 2L, "01000000000", now.plusSeconds(3600));
@@ -50,7 +51,6 @@ class GuardianDataSourceTest {
 
     @BeforeEach
     void setUp() {
-        ReflectionTestUtils.setField(source, "tripZone", zone);
         trip = Trip.builder().userId(3L).build();
         ReflectionTestUtils.setField(trip, "id", 1L);
         trip.start(local.minusMinutes(20));
@@ -156,6 +156,28 @@ class GuardianDataSourceTest {
         assertThat(summary.emergency()).isNull();
         assertThat(summary.availableViews()).containsExactly("REPORT");
         verifyNoInteractions(events, logs);
+    }
+
+    @Test
+    void arrivalAndRecordedLocationMatchTripStorageZoneInUtcAndSeoul() {
+        TimeZone previous = TimeZone.getDefault();
+        try {
+            trip.complete(local);
+            for (String zone : List.of("UTC", "Asia/Seoul")) {
+                TimeZone.setDefault(TimeZone.getTimeZone(zone));
+                LocalDateTime stored = LocalDateTime.ofInstant(now, ZoneId.systemDefault());
+                ReflectionTestUtils.setField(trip, "endedAt", stored);
+                when(reports.findByTripId(1L)).thenReturn(Optional.of(TripReport.builder().tripId(1L)
+                        .arrivedAt(stored).build()));
+                when(locations.findLatest(eq(1L), any(LocalDateTime.class))).thenReturn(Optional.of(
+                        TripLocation.builder().tripId(1L).latitude(BigDecimal.ONE).longitude(BigDecimal.ONE)
+                                .recordedAt(stored).build()));
+                assertThat(source.getReport(report).report().arrivedAt()).isEqualTo(now);
+                assertThat(source.getCurrentAlert(report).location().recordedAt()).isEqualTo(now);
+            }
+        } finally {
+            TimeZone.setDefault(previous);
+        }
     }
 
     @Test
