@@ -17,19 +17,19 @@ public class AiPersona {
   private String defaultName;
   @Column(nullable = false)
   private String description;
-  @Column(name = "intro_line", nullable = false)
-  private String introLine;
+  @Column(name = "prompt", nullable = false)
+  private String prompt;
   @Column(name = "voice", nullable = false, length = 30)
   private String voice;
   @Column(name = "image_url", length = 1000)
   private String imageUrl;
 
-  public AiPersona(Long id, String defaultName, String description, String introLine, String imageUrl,
+  public AiPersona(Long id, String defaultName, String description, String prompt, String imageUrl,
       String voice) {
     this.id = id;
     this.defaultName = defaultName;
     this.description = description;
-    this.introLine = introLine;
+    this.prompt = prompt;
     this.imageUrl = imageUrl;
     this.voice = voice;
   }

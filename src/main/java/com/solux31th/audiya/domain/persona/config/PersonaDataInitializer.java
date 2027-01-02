@@ -19,18 +19,18 @@ public class PersonaDataInitializer implements ApplicationRunner {
     insert(3L, "건호", "내 편이 되어주는 든든한 남자친구", "늦었네, 오늘도 같이 가자", "echo");
   }
 
-  private void insert(Long id, String name, String description, String introLine, String voice) {
+  private void insert(Long id, String name, String description, String prompt, String voice) {
     // 기존 페르소나의 공통 정보는 코드 기준으로 갱신한다.
     // image_url은 갱신 대상에서 제외해 DB에 등록한 실제 이미지 주소를 유지한다.
     // 실제 이미지 URL이 제공되기 전에는 null을 반환
     jdbcTemplate.update("""
-      INSERT INTO ai_persona (ai_persona_id, default_name, description, intro_line, image_url, voice)
+      INSERT INTO ai_persona (ai_persona_id, default_name, description, prompt, image_url, voice)
       VALUES (?, ?, ?, ?, NULL, ?)
       ON DUPLICATE KEY UPDATE
         default_name = ?,
         description = ?,
-        intro_line = ?,
+        prompt = ?,
         voice = ?
-      """, id, name, description, introLine, voice, name, description, introLine, voice);
+      """, id, name, description, prompt, voice, name, description, prompt, voice);
   }
 }
