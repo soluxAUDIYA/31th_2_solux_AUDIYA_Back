@@ -32,10 +32,14 @@ management:
 # 아래 값은 해당 기능을 구현할 때 주석을 풀어서 사용할 예정
 #
 app:
+  emergency:
+    trip-service-token: ${TRIP_SERVICE_TOKEN:}
   jwt:
     secret: ${JWT_SECRET}
   ai-call:
     ws-base-url: ${AI_WS_BASE_URL:ws://localhost:8000}
+    # 백엔드가 AI 서버를 호출하는 주소 (통화 강제 종료)
+    server-url: ${AI_SERVER_URL:http://localhost:8000}
     # 32자 이상. AI 서버와 공유하므로 JWT_SECRET과 다른 값을 쓴다
     ticket-secret: ${AI_CALL_TICKET_SECRET}
     ticket-ttl-seconds: 60
@@ -44,6 +48,17 @@ app:
     monthly-limit-seconds: 1800
     realtime-model: gpt-realtime-2.1-mini
     default-persona-id: 1
+  sms:
+    # local: 보내지 않고 로그만 출력 / solapi: 실제 발송
+    provider: ${SMS_PROVIDER:local}
+    solapi:
+      api-key: ${SOLAPI_API_KEY:}
+      api-secret: ${SOLAPI_API_SECRET:}
+      # 솔라피에 등록한 발신번호
+      from: ${SOLAPI_SENDER:}
+  cors:
+    # 브라우저에서 API를 호출할 수 있는 프론트 주소. 여러 개면 쉼표로 구분한다
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   internal:
     # 32자 이상. AI 서버가 /internal/** 를 호출할 때 X-Internal-Key 헤더에 넣는 값
     api-key: ${INTERNAL_API_KEY}

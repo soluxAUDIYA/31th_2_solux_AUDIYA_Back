@@ -7,6 +7,7 @@ import com.solux31th.audiya.domain.emergency.entity.EmergencyEventLog;
 import com.solux31th.audiya.domain.emergency.repository.EmergencyEventLogRepository;
 import com.solux31th.audiya.domain.emergency.repository.EmergencyEventRepository;
 import com.solux31th.audiya.domain.emergency.service.EmergencyReleaseService;
+import com.solux31th.audiya.domain.emergency.service.SosResolutionNotificationService;
 import com.solux31th.audiya.domain.emergency.controller.EmergencyReleaseController;
 import com.solux31th.audiya.domain.trip.entity.Trip;
 import com.solux31th.audiya.global.exception.BusinessException;
@@ -52,11 +53,12 @@ class EmergencyReleaseControllerTest {
     private final EmergencyEventLogRepository logs = mock(EmergencyEventLogRepository.class);
     private final EmergencyEvent event = BeanUtils.instantiateClass(EmergencyEvent.class);
     private final Trip trip = mock(Trip.class);
+    private final SosResolutionNotificationService resolutionNotifications = mock(SosResolutionNotificationService.class);
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        var service = new EmergencyReleaseService(em, events, logs, new JsonMapper());
+        var service = new EmergencyReleaseService(em, events, logs, new JsonMapper(), resolutionNotifications);
         mvc = MockMvcBuilders.standaloneSetup(new EmergencyReleaseController(service))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver()).build();
@@ -158,15 +160,37 @@ class EmergencyReleaseControllerTest {
     }
 
     @Test
-    void rejectsWrongVersionExpiredOrEscalated() throws Exception {
+    void rejectsWrongVersionExpiredOrResolved() throws Exception {
         mvc.perform(request(BODY.replace("3", "2"))).andExpect(status().isConflict());
         ReflectionTestUtils.setField(event, "checkInDeadlineAt", Instant.EPOCH);
         mvc.perform(request(BODY)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DEADLINE_PASSED"));
-        ReflectionTestUtils.setField(event, "status", Status.ESCALATED);
+        ReflectionTestUtils.setField(event, "status", Status.RESOLVED);
         mvc.perform(request(BODY)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("RELEASE_CONFLICT"));
         verify(logs, never()).save(any());
+    }
+
+    @Test
+    void escalatedEventCanBeReleasedAndReplayDoesNotRepeatSideEffects() throws Exception {
+        event.escalate(Instant.now());
+        when(resolutionNotifications.prepare(event)).thenReturn("QUEUED");
+        var first = mvc.perform(request(BODY)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.incidentStatus").value("RESOLVED"))
+                .andExpect(jsonPath("$.data.notificationStatus").value("QUEUED"))
+                .andReturn().getResponse().getContentAsString();
+        var captor = ArgumentCaptor.forClass(EmergencyEventLog.class);
+        verify(logs).save(captor.capture());
+        var receipt = captor.getValue();
+        assertThat(receipt.getPreviousStatus()).isEqualTo("ESCALATED");
+        assertThat(event.getResolutionReason()).isEqualTo("USER_CANCEL");
+        when(logs.findBySourceEventKey(receipt.getSourceEventKey())).thenReturn(Optional.of(receipt));
+        mvc.perform(request(BODY)).andExpect(status().isOk()).andExpect(content().string(first));
+        mvc.perform(post(URL).header(HEADER, UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isConflict());
+        verify(logs).save(any());
+        verify(events).flush();
+        verify(resolutionNotifications).prepare(event);
     }
 
     @Test

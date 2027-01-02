@@ -26,11 +26,11 @@ import java.time.Instant;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class EmergencyEventLog {
 
-    public static EmergencyEventLog release(EmergencyEvent event, String requestKey, String detail) {
+    public static EmergencyEventLog release(EmergencyEvent event, EmergencyEvent.Status previous, String requestKey, String detail) {
         EmergencyEventLog log = new EmergencyEventLog();
         log.emergencyEventId = event.getId();
         log.eventType = "SAFE_RESPONSE";
-        log.previousStatus = EmergencyEvent.Status.WATCH.name();
+        log.previousStatus = previous.name();
         log.newStatus = event.getStatus();
         log.sourceEventKey = requestKey;
         log.occurredAt = event.getResolvedAt();

@@ -18,7 +18,10 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import tools.jackson.databind.ObjectMapper;
+
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 
@@ -33,6 +36,8 @@ public class SosNotificationService {
     private final SmsService sms;
     private final EmergencyEventLogRepository logs;
     private final TaskExecutor applicationTaskExecutor;
+    private final ObjectMapper mapper;
+    private final SosResolutionNotificationService resolutionNotifications;
 
     String prepare(Long userId, EmergencyEvent event) {
         var source = contacts.getIfAvailable();
@@ -73,12 +78,12 @@ public class SosNotificationService {
             applicationTaskExecutor.execute(() -> send(dispatch));
         } catch (TaskRejectedException ex) {
             log.warn("SOS 발송 작업 접수 실패. 사건 ID={}", dispatch.eventId());
-            recordResult(dispatch, "FAILED");
+            recordResult(dispatch, "FAILED", List.of());
         }
     }
 
     private void send(Dispatch dispatch) {
-        int sent = 0;
+        var sentTokenIds = new ArrayList<Long>();
         for (var recipient : dispatch.recipients()) {
             try {
                 var link = links.issue(dispatch.tripId(), dispatch.eventId(), recipient.contactId(), recipient.phoneNumber());
@@ -86,18 +91,23 @@ public class SosNotificationService {
                         "[어디야] 긴급 SOS 요청이 접수됐습니다. 상황 확인 " + link.url(),
                         "sos:" + dispatch.eventId() + ":" + recipient.contactId(), link.tokenId());
                 if (sms.send(request).success()) {
-                    sent++;
+                    sentTokenIds.add(link.tokenId());
                 }
             } catch (RuntimeException ex) {
                 log.warn("SOS 발송 처리 실패. 사건 ID={}, 오류 유형={}", dispatch.eventId(), ex.getClass().getSimpleName());
             }
         }
-        String result = sent == 0 ? "FAILED" : sent == dispatch.recipients().size() ? "SENT" : "PARTIAL_FAILURE";
-        recordResult(dispatch, result);
+        String result = sentTokenIds.isEmpty() ? "FAILED"
+                : sentTokenIds.size() == dispatch.recipients().size() ? "SENT" : "PARTIAL_FAILURE";
+        recordResult(dispatch, result, sentTokenIds);
     }
 
-    private void recordResult(Dispatch dispatch, String result) {
+    private void recordResult(Dispatch dispatch, String result, List<Long> sentTokenIds) {
         logs.save(EmergencyEventLog.record(dispatch.eventId(), "SMS_" + result, "ESCALATED",
-                "sos-result:" + dispatch.eventId(), Instant.now(), null));
+                "sos-result:" + dispatch.eventId(), Instant.now(),
+                mapper.writeValueAsString(new SentReceipt(List.copyOf(sentTokenIds)))));
+        resolutionNotifications.onSosFinished(dispatch.eventId());
     }
+
+    record SentReceipt(List<Long> sentTokenIds) {}
 }

@@ -30,9 +30,19 @@ public class GuardianAccessToken {
 
     public static GuardianAccessToken emergency(String hash, Long tripId, Long eventId, Long contactId,
                                                 String phoneNumber, Instant expiresAt) {
+        return create(hash, "EMERGENCY", tripId, eventId, contactId, phoneNumber, expiresAt);
+    }
+
+    public static GuardianAccessToken report(String hash, Long tripId, Long contactId,
+                                            String phoneNumber, Instant expiresAt) {
+        return create(hash, "TRIP_REPORT", tripId, null, contactId, phoneNumber, expiresAt);
+    }
+
+    private static GuardianAccessToken create(String hash, String purpose, Long tripId, Long eventId,
+                                              Long contactId, String phoneNumber, Instant expiresAt) {
         GuardianAccessToken token = new GuardianAccessToken();
         token.tokenHash = hash;
-        token.purpose = "EMERGENCY";
+        token.purpose = purpose;
         token.tripId = tripId;
         token.emergencyEventId = eventId;
         token.contactId = contactId;
