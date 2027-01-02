@@ -43,7 +43,7 @@ public class ArrivalNotificationService {
             throw new BusinessException(CommonErrorCode.NOT_FOUND);
         }
         if (trip.getStatus() != TripStatus.COMPLETED || trip.getEndedAt() == null
-                || !trip.getEndedAt().atZone(ZoneId.systemDefault()).toInstant().equals(request.arrivedAt().truncatedTo(ChronoUnit.MICROS))) {
+                || !matchesArrivalTime(trip.getEndedAt().atZone(ZoneId.systemDefault()).toInstant(), request.arrivedAt())) {
             throw new BusinessException(EmergencyErrorCode.ARRIVAL_CONFLICT);
         }
         if (eventUsedByOtherTrip(tripId, request.eventId())) {
@@ -98,6 +98,14 @@ public class ArrivalNotificationService {
         var receipt = new ArrivalReceipt(tripId, request.eventId(), status, now);
         em.persist(receipt);
         return Optional.of(receipt.response());
+    }
+
+    private static boolean matchesArrivalTime(Instant stored, Instant requested) {
+        Instant truncated = requested.truncatedTo(ChronoUnit.MICROS);
+        // DATETIME(6)은 나노초를 절삭하거나 반올림할 수 있다. 가능한 저장값만 허용한다.
+        return stored.equals(truncated)
+                || (requested.getNano() % 1_000 >= 500
+                && stored.minus(1, ChronoUnit.MICROS).equals(truncated));
     }
 
     public boolean eventUsedByOtherTrip(Long tripId, String eventId) {

@@ -20,6 +20,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.ObjectProvider;
 
 import java.time.Instant;
@@ -69,6 +71,35 @@ class ArrivalNotificationTest {
         } finally {
             TimeZone.setDefault(previous);
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "123456900, 123456000",
+            "123456900, 123457000",
+            "123456499, 123456000",
+            "123456500, 123457000",
+            "999999900, 1000000000"
+    })
+    void acceptsOnlyPossibleMicrosecondStorageValues(long requestedNanos, long storedNanos) {
+        when(contacts.select(7L)).thenReturn(new Selection(false, List.of()));
+        when(trip.getEndedAt()).thenReturn(LocalDateTime.ofInstant(ARRIVED.plusNanos(storedNanos), ZoneId.systemDefault()));
+        var request = new ArrivalNotificationRequest("done-12", ARRIVED.plusNanos(requestedNanos));
+        assertThat(service.receive(12L, request).orElseThrow().notificationStatus()).isEqualTo("SKIPPED_DISABLED");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "123456000, 123457000",
+            "123456499, 123457000",
+            "123456900, 123458000",
+            "123456900, 123455000"
+    })
+    void rejectsMicrosecondValuesThatCannotResultFromStorage(long requestedNanos, long storedNanos) {
+        when(trip.getEndedAt()).thenReturn(LocalDateTime.ofInstant(ARRIVED.plusNanos(storedNanos), ZoneId.systemDefault()));
+        var request = new ArrivalNotificationRequest("done-12", ARRIVED.plusNanos(requestedNanos));
+        assertThatThrownBy(() -> service.receive(12L, request)).isInstanceOf(BusinessException.class);
+        verifyNoInteractions(emergency, contacts);
     }
 
     @Test
