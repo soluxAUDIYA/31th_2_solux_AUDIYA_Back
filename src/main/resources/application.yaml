@@ -99,7 +99,7 @@ app:
       stop-radius-m: 20
       stop-speed-mps: 0.5
       stop-seconds: 180
-      # 정지 판정의 이동거리에서 빼는 GPS 흔들림 크기(m). 한 번에 이보다 작게 움직인 건 이동으로 세지 않는다
+      # 정지 판정의 이동거리에서 빼는 GPS 흔들림 최소 크기(m). 한 번에 max(이 값, accuracy × 2)보다 작게 움직인 건 이동으로 세지 않는다
       stop-jitter-m: 4
       arrival-radius-m: 50
       # 기기 시계가 서버보다 이 시간(초) 넘게 빠른 위치는 거절한다

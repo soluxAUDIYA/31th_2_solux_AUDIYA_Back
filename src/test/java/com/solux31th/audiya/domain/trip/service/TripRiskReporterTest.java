@@ -71,6 +71,15 @@ class TripRiskReporterTest {
     }
 
     @Test
+    @DisplayName("자동 SOS 신규 접수를 잠시 못 받는 실패도 재시도 대상이다")
+    void autoSosUnavailableIsRetried() {
+        given(riskEventService.receive(eq(10L), any()))
+                .willThrow(new BusinessException(EmergencyErrorCode.AUTO_SOS_UNAVAILABLE));
+
+        assertThat(reporter.report(event)).isTrue();
+    }
+
+    @Test
     @DisplayName("예상하지 못한 예외도 밖으로 던지지 않고 재시도 대상으로 본다")
     void unexpectedExceptionIsRetried() {
         given(riskEventService.receive(eq(10L), any())).willThrow(new IllegalStateException("DB 연결 끊김"));

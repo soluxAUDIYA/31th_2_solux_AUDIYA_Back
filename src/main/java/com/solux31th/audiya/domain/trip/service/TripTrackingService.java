@@ -23,6 +23,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -122,8 +124,10 @@ public class TripTrackingService {
 
         // 장시간 정지: 기준점 반경 안에 기준 시간 넘게 머물고, 그동안 평균 이동 속도가 느림 (목적지 근처 제외).
         // - 기준점은 반경을 벗어날 때만 바꾼다. 순간 속도로 바꾸면 GPS가 몇 m만 흔들려도 타이머가 초기화된다
-        // - 평균 속도는 기준점 이후 실제로 움직인 거리(한 번에 stop-jitter-m 넘게 움직인 것만 합산) ÷ 경과 시간.
-        //   반경 안에서 계속 왕복하는 사람은 정지가 아니고, 제자리에서 흔들리는 좌표는 정지다
+        // - 평균 속도는 기준점 이후 실제로 움직인 거리 ÷ 경과 시간. 한 번에 max(stop-jitter-m, accuracy × 2)보다
+        //   크게 움직인 것만 합산한다. 반경 안에서 계속 왕복하는 사람은 정지가 아니고, 제자리에서 흔들리는 좌표는 정지다
+        // - 기준 시간이 지났는데 평균 속도가 빠르면(왕복 중) 측정 구간을 새로 시작한다. 그래야 오래 왕복한 뒤
+        //   멈춘 경우에도 쌓인 이동거리 때문에 판정이 늦어지지 않는다 (지연은 최대 약 두 구간)
         Double anchorLat = state.anchorLat();
         Double anchorLng = state.anchorLng();
         LocalDateTime anchorAt = state.anchorAt();
@@ -139,26 +143,56 @@ public class TripTrackingService {
         } else {
             double step = state.hasLastLocation()
                     ? GeoUtils.distance(new GeoPoint(state.lastLat(), state.lastLng()), current) : 0;
-            if (step > policy.stopJitter()) {
+            if (step > policy.stopMoveThreshold(request.accuracy())) {
                 anchorPathDistance += step;
             }
         }
         double stayedSeconds = secondsBetween(anchorAt, request.recordedAt());
-        if (!stoppedNotified
-                && stayedSeconds >= policy.stopSeconds()
-                && anchorPathDistance / stayedSeconds < policy.stopSpeed()
-                && GeoUtils.distance(current, destination) > policy.arrivalRadius()) {
-            long stoppedSeconds = (long) stayedSeconds;
-            risks.add(risk(trip, TripRiskType.STOPPED, request, String.format("반경 %dm 안에서 %d초 이상 정지",
-                    Math.round(policy.stopRadius()), stoppedSeconds)));
-            stoppedNotified = true;
+        if (!stoppedNotified && stayedSeconds >= policy.stopSeconds()) {
+            boolean slow = anchorPathDistance / stayedSeconds < policy.stopSpeed();
+            if (slow && GeoUtils.distance(current, destination) > policy.arrivalRadius()) {
+                long stoppedSeconds = (long) stayedSeconds;
+                risks.add(risk(trip, TripRiskType.STOPPED, request, String.format("반경 %dm 안에서 %d초 이상 정지",
+                        Math.round(policy.stopRadius()), stoppedSeconds)));
+                stoppedNotified = true;
+            } else if (!slow) {
+                anchorAt = request.recordedAt();
+                anchorPathDistance = 0;
+            }
         }
 
         TrackingState next = new TrackingState(current.lat(), current.lng(), request.recordedAt(),
                 offRouteCount, offRouteNotified, anchorLat, anchorLng, anchorAt, stoppedNotified, remaining, eta, 0,
                 anchorPathDistance);
         trackingStore.save(tripId, next);
+        restoreNotifiedOnRollback(tripId, risks);
         return new TrackingResult(new TripLocationResponse(remaining, eta, isOffRoute(next)), risks);
+    }
+
+    // 알림 완료 플래그는 커밋 전에 Redis에 저장되고, Redis 쓰기는 DB 롤백과 함께 되돌아가지 않는다.
+    // 커밋이 실패하면 예외가 TripLocationService의 전달보다 먼저 나가서 위험이 전달되지 않는데 플래그만 남으므로,
+    // 그때는 플래그를 '아직 안 보냄'으로 되돌려 같은 상황이 이어지면 다음 위치에서 다시 판정하게 한다.
+    // (Redis 저장 자체를 커밋 뒤로 미루면 귀가 행 잠금이 풀린 뒤에 저장하게 되어 동시 요청이 이전 상태를 읽는다)
+    private void restoreNotifiedOnRollback(Long tripId, List<TripRiskEvent> risks) {
+        if (risks.isEmpty() || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        boolean offRoute = risks.stream().anyMatch(risk -> risk.type() == TripRiskType.OFF_ROUTE);
+        boolean stopped = risks.stream().anyMatch(risk -> risk.type() == TripRiskType.STOPPED);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_COMMITTED) {
+                    return;
+                }
+                try {
+                    trackingStore.find(tripId).ifPresent(state ->
+                            trackingStore.save(tripId, state.withUndelivered(offRoute, stopped)));
+                } catch (RuntimeException e) {
+                    log.error("롤백 후 알림 플래그 복구 실패 tripId={} offRoute={} stopped={}", tripId, offRoute, stopped, e);
+                }
+            }
+        });
     }
 
     public TripProgressResponse getProgress(Long userId, Long tripId) {

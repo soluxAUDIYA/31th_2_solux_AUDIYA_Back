@@ -58,6 +58,16 @@ public class TrackingPolicy {
         return stopJitter;
     }
 
+    // 이번 위치에서 정지 판정 이동거리로 셀 최소 움직임(m). 흔들림 크기는 위치 정확도에 따라 달라서
+    // 고정값(stop-jitter-m)만 쓰면 정확도가 조금만 나빠도 제자리 흔들림이 이동으로 쌓여 정지를 놓친다.
+    // OS가 주는 accuracy는 대략 흔들림 표준편차의 1.5배라서, 연속한 두 위치 사이 흔들림은 대부분 accuracy × 2 안에 들어온다
+    public double stopMoveThreshold(Float accuracy) {
+        if (accuracy == null) {
+            return stopJitter;
+        }
+        return Math.max(stopJitter, accuracy * 2.0);
+    }
+
     // 기기 시계가 서버보다 허용 오차 이상 빠른 위치인지. 이런 시각이 추적 상태에 저장되면
     // 이후 정상 위치가 전부 "과거 위치"로 보여 판정이 멈추므로 요청 단계에서 거절한다
     public boolean isTooFarInFuture(LocalDateTime recordedAt, LocalDateTime serverNow) {

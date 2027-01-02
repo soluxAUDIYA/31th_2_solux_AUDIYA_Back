@@ -25,6 +25,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -33,6 +35,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,6 +54,9 @@ class TripTrackingServiceTest {
     private static final LocalDateTime T0 = LocalDateTime.of(2026, 12, 16, 22, 0, 0);
 
     // 남북 약 400m 직선 경로 (37.5465 → 37.5501, 경도 126.9648)
+    // 0.000045도 ≈ 5m. 5초마다 5m씩 0 → 5 → 10 → 15 → 10 → 5m를 오가는 1m/s 왕복
+    private static final double[] PACING_OFFSETS = {0, 0.000045, 0.00009, 0.000135, 0.00009, 0.000045};
+
     private static final List<GeoPoint> PATH = List.of(new GeoPoint(37.5465, 126.9648), new GeoPoint(37.5501, 126.9648));
 
     @Mock
@@ -233,15 +239,95 @@ class TripTrackingServiceTest {
     }
 
     @Test
-    @DisplayName("반경 20m 안이라도 15m 구간을 1m/s로 계속 왕복하면 정지가 아니다")
+    @DisplayName("반경 20m 안이라도 15m 구간을 1m/s로 계속 왕복하면 정지가 아니다 (정확도 2m)")
     void pacingInsideRadiusIsNotStopped() {
         // 0.000045도 ≈ 5m. 5초마다 5m씩 0 → 5 → 10 → 15 → 10 → 5 → 0m를 오간다 (기준점에서 최대 15m)
-        double[] offsets = {0, 0.000045, 0.00009, 0.000135, 0.00009, 0.000045};
+        double[] offsets = PACING_OFFSETS;
         for (int i = 0; i <= 38; i++) {
-            send(location(37.5475 + offsets[i % offsets.length], 126.9648, 5f, T0.plusSeconds(5L * i)));
+            send(location(37.5475 + offsets[i % offsets.length], 126.9648, 2f, T0.plusSeconds(5L * i)));
         }
 
         assertThat(risks).isEmpty();
+    }
+
+    @Test
+    @DisplayName("10분 왕복한 뒤 멈추면 쌓인 이동거리와 상관없이 약 두 구간(360초) 안에 STOPPED를 판정한다")
+    void stopAfterLongPacingIsDetectedQuickly() {
+        int i = 0;
+        for (; i < 120; i++) {   // 10분 왕복
+            send(location(37.5475 + PACING_OFFSETS[i % PACING_OFFSETS.length], 126.9648, 2f, T0.plusSeconds(5L * i)));
+        }
+        assertThat(risks).isEmpty();
+
+        LocalDateTime stoppedAt = T0.plusSeconds(5L * i);
+        LocalDateTime detectedAt = null;
+        for (; i < 120 + 90 && detectedAt == null; i++) {   // 이후 7분 30초 동안 제자리
+            LocalDateTime at = T0.plusSeconds(5L * i);
+            send(location(37.5475, 126.9648, 2f, at));
+            if (!risks.isEmpty()) {
+                detectedAt = at;
+            }
+        }
+
+        assertThat(risks).extracting(TripRiskEvent::type).containsExactly(TripRiskType.STOPPED);
+        assertThat(java.time.Duration.between(stoppedAt, detectedAt).toSeconds()).isLessThanOrEqualTo(360);
+    }
+
+    @Test
+    @DisplayName("멈춰 있는데 GPS가 무작위로 흔들려도(표준편차 3m, accuracy 4.5m) 정지를 판정한다")
+    void randomGpsNoiseStillDetectsStop() {
+        Random random = new Random(42);
+        double metersPerLat = 0.000009;
+        double metersPerLng = 0.0000113;
+        for (int i = 0; i <= 120; i++) {   // 5초 간격 10분
+            double lat = 37.5475 + random.nextGaussian() * 3 * metersPerLat;
+            double lng = 126.9648 + random.nextGaussian() * 3 * metersPerLng;
+            send(location(lat, lng, 4.5f, T0.plusSeconds(5L * i)));
+        }
+
+        assertThat(risks).extracting(TripRiskEvent::type).containsExactly(TripRiskType.STOPPED);
+    }
+
+    @Test
+    @DisplayName("DB 커밋이 실패하면 알림 완료 플래그를 되돌려 다음 위치에서 OFF_ROUTE를 다시 판정한다")
+    void rollbackRestoresNotifiedFlag() {
+        send(location(37.5465, 126.9648, 5f, T0));
+        send(location(37.5480, 126.9658, 5f, T0.plusSeconds(20)));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            send(location(37.5481, 126.9658, 5f, T0.plusSeconds(25)));
+            assertThat(store.find(TRIP_ID).orElseThrow().offRouteNotified()).isTrue();
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+            }
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        assertThat(store.find(TRIP_ID).orElseThrow().offRouteNotified()).isFalse();
+        send(location(37.5482, 126.9658, 5f, T0.plusSeconds(30)));
+        assertThat(risks).extracting(TripRiskEvent::type)
+                .containsExactly(TripRiskType.OFF_ROUTE, TripRiskType.OFF_ROUTE);
+    }
+
+    @Test
+    @DisplayName("커밋에 성공하면 알림 완료 플래그를 그대로 둔다")
+    void commitKeepsNotifiedFlag() {
+        send(location(37.5465, 126.9648, 5f, T0));
+        send(location(37.5480, 126.9658, 5f, T0.plusSeconds(20)));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            send(location(37.5481, 126.9658, 5f, T0.plusSeconds(25)));
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+            }
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        assertThat(store.find(TRIP_ID).orElseThrow().offRouteNotified()).isTrue();
     }
 
     @Test
