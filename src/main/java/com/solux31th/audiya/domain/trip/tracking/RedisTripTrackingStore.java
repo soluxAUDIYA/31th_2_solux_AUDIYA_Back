@@ -38,7 +38,9 @@ public class RedisTripTrackingStore implements TripTrackingStore {
                 toInteger(hash.get("remainingDistance")),
                 toInteger(hash.get("etaSeconds")),
                 toInt(hash.get("jumpCount"), 0),
-                toDoubleOrZero(hash.get("anchorPathDistance"))));
+                toDoubleOrZero(hash.get("anchorPathDistance")),
+                toDouble(hash.get("moveRefLat")),
+                toDouble(hash.get("moveRefLng"))));
     }
 
     @Override
@@ -57,6 +59,8 @@ public class RedisTripTrackingStore implements TripTrackingStore {
         put(hash, "etaSeconds", state.etaSeconds());
         put(hash, "jumpCount", state.jumpCount());
         put(hash, "anchorPathDistance", state.anchorPathDistance());
+        put(hash, "moveRefLat", state.moveRefLat());
+        put(hash, "moveRefLng", state.moveRefLng());
 
         String key = key(tripId);
         redisTemplate.delete(key);

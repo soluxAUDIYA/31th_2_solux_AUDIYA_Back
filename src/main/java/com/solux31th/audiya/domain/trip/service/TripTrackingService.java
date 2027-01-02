@@ -124,8 +124,11 @@ public class TripTrackingService {
 
         // 장시간 정지: 기준점 반경 안에 기준 시간 넘게 머물고, 그동안 평균 이동 속도가 느림 (목적지 근처 제외).
         // - 기준점은 반경을 벗어날 때만 바꾼다. 순간 속도로 바꾸면 GPS가 몇 m만 흔들려도 타이머가 초기화된다
-        // - 평균 속도는 기준점 이후 실제로 움직인 거리 ÷ 경과 시간. 한 번에 max(stop-jitter-m, accuracy × 2)보다
-        //   크게 움직인 것만 합산한다. 반경 안에서 계속 왕복하는 사람은 정지가 아니고, 제자리에서 흔들리는 좌표는 정지다
+        // - 평균 속도는 기준점 이후 실제로 움직인 거리 ÷ 경과 시간. 마지막으로 이동거리에 반영한 위치(moveRef)에서
+        //   max(stop-jitter-m, accuracy × 2)보다 멀어졌을 때만 그 거리를 더하고 moveRef를 옮긴다.
+        //   직전 위치와만 비교하면 5초에 5m씩 여러 번 움직인 이동이 매번 기준 이하라 전부 버려진다.
+        //   반경 안에서 계속 왕복하는 사람은 정지가 아니고, 제자리에서 흔들리는 좌표는 정지다
+        //   (다만 왕복 폭이 흔들림 기준보다 작으면 흔들림과 구분하지 못한다)
         // - 기준 시간이 지났는데 평균 속도가 빠르면(왕복 중) 측정 구간을 새로 시작한다. 그래야 오래 왕복한 뒤
         //   멈춘 경우에도 쌓인 이동거리 때문에 판정이 늦어지지 않는다 (지연은 최대 약 두 구간)
         Double anchorLat = state.anchorLat();
@@ -133,6 +136,8 @@ public class TripTrackingService {
         LocalDateTime anchorAt = state.anchorAt();
         boolean stoppedNotified = state.stoppedNotified();
         double anchorPathDistance = state.anchorPathDistance();
+        Double moveRefLat = state.moveRefLat();
+        Double moveRefLng = state.moveRefLng();
         double fromAnchor = state.hasAnchor() ? GeoUtils.distance(new GeoPoint(anchorLat, anchorLng), current) : 0;
         if (!state.hasAnchor() || fromAnchor > policy.stopRadius()) {
             anchorLat = current.lat();
@@ -140,12 +145,19 @@ public class TripTrackingService {
             anchorAt = request.recordedAt();
             stoppedNotified = false;
             anchorPathDistance = 0;
+            moveRefLat = current.lat();
+            moveRefLng = current.lng();
         } else {
-            double step = state.hasLastLocation()
-                    ? GeoUtils.distance(new GeoPoint(state.lastLat(), state.lastLng()), current) : 0;
-            if (step > policy.stopMoveThreshold(request.accuracy())) {
-                anchorPathDistance += step;
+            // 이전 버전 상태(moveRef 없음)는 직전 위치에서 시작한다
+            GeoPoint moveRef = state.hasMoveRef() ? new GeoPoint(moveRefLat, moveRefLng)
+                    : state.hasLastLocation() ? new GeoPoint(state.lastLat(), state.lastLng()) : current;
+            double moved = GeoUtils.distance(moveRef, current);
+            if (moved > policy.stopMoveThreshold(request.accuracy())) {
+                anchorPathDistance += moved;
+                moveRef = current;
             }
+            moveRefLat = moveRef.lat();
+            moveRefLng = moveRef.lng();
         }
         double stayedSeconds = secondsBetween(anchorAt, request.recordedAt());
         if (!stoppedNotified && stayedSeconds >= policy.stopSeconds()) {
@@ -163,7 +175,7 @@ public class TripTrackingService {
 
         TrackingState next = new TrackingState(current.lat(), current.lng(), request.recordedAt(),
                 offRouteCount, offRouteNotified, anchorLat, anchorLng, anchorAt, stoppedNotified, remaining, eta, 0,
-                anchorPathDistance);
+                anchorPathDistance, moveRefLat, moveRefLng);
         trackingStore.save(tripId, next);
         restoreNotifiedOnRollback(tripId, risks);
         return new TrackingResult(new TripLocationResponse(remaining, eta, isOffRoute(next)), risks);

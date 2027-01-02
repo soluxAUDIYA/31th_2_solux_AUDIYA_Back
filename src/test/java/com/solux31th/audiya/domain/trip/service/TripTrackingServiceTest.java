@@ -251,6 +251,20 @@ class TripTrackingServiceTest {
     }
 
     @Test
+    @DisplayName("정확도 5m(흔들림 기준 10m)여도 18m 구간을 5초에 6m씩 왕복하면 정지가 아니다")
+    void pacingWithPoorAccuracyIsNotStopped() {
+        // 직전 위치와만 비교하면 6m씩 움직임이 매번 기준(10m) 이하라 버려져 STOPPED가 된다.
+        // 마지막으로 반영한 위치에서 10m 넘게 멀어질 때마다 거리를 더하므로 왕복 이동이 남는다
+        double m = 0.000009;   // 위도 1m ≈ 0.000009도
+        double[] offsets = {0, 6 * m, 12 * m, 18 * m, 12 * m, 6 * m};
+        for (int i = 0; i <= 120; i++) {   // 10분
+            send(location(37.5475 + offsets[i % offsets.length], 126.9648, 5f, T0.plusSeconds(5L * i)));
+        }
+
+        assertThat(risks).isEmpty();
+    }
+
+    @Test
     @DisplayName("10분 왕복한 뒤 멈추면 쌓인 이동거리와 상관없이 약 두 구간(360초) 안에 STOPPED를 판정한다")
     void stopAfterLongPacingIsDetectedQuickly() {
         int i = 0;
@@ -279,7 +293,7 @@ class TripTrackingServiceTest {
         Random random = new Random(42);
         double metersPerLat = 0.000009;
         double metersPerLng = 0.0000113;
-        for (int i = 0; i <= 120; i++) {   // 5초 간격 10분
+        for (int i = 0; i <= 180; i++) {   // 5초 간격 15분
             double lat = 37.5475 + random.nextGaussian() * 3 * metersPerLat;
             double lng = 126.9648 + random.nextGaussian() * 3 * metersPerLng;
             send(location(lat, lng, 4.5f, T0.plusSeconds(5L * i)));
