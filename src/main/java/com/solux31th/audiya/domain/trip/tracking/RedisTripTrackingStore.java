@@ -36,7 +36,8 @@ public class RedisTripTrackingStore implements TripTrackingStore {
                 toDateTime(hash.get("anchorAt")),
                 "1".equals(hash.get("stoppedNotified")),
                 toInteger(hash.get("remainingDistance")),
-                toInteger(hash.get("etaSeconds"))));
+                toInteger(hash.get("etaSeconds")),
+                toInt(hash.get("jumpCount"), 0)));
     }
 
     @Override
@@ -53,6 +54,7 @@ public class RedisTripTrackingStore implements TripTrackingStore {
         hash.put("stoppedNotified", state.stoppedNotified() ? "1" : "0");
         put(hash, "remainingDistance", state.remainingDistance());
         put(hash, "etaSeconds", state.etaSeconds());
+        put(hash, "jumpCount", state.jumpCount());
 
         String key = key(tripId);
         redisTemplate.delete(key);

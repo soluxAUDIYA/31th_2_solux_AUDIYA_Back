@@ -12,6 +12,7 @@ import com.solux31th.audiya.domain.trip.dto.response.TripLocationResponse;
 import com.solux31th.audiya.domain.trip.dto.response.TripProgressResponse;
 import com.solux31th.audiya.domain.trip.dto.response.TripStartResponse;
 import com.solux31th.audiya.domain.trip.service.TripService;
+import com.solux31th.audiya.domain.trip.service.TripLocationService;
 import com.solux31th.audiya.domain.trip.service.TripTrackingService;
 import com.solux31th.audiya.global.response.ApiResponse;
 import com.solux31th.audiya.global.response.SuccessCode;
@@ -37,6 +38,7 @@ public class TripController {
 
     private final TripService tripService;
     private final TripTrackingService tripTrackingService;
+    private final TripLocationService tripLocationService;
 
     @PostMapping
     public ResponseEntity<ApiResponse<TripCreateResponse>> createTrip(
@@ -75,7 +77,7 @@ public class TripController {
             @AuthenticationPrincipal Long userId,
             @PathVariable Long tripId,
             @Valid @RequestBody TripLocationRequest request) {
-        return ApiResponse.ok(tripTrackingService.recordLocation(userId, tripId, request));
+        return ApiResponse.ok(tripLocationService.recordLocation(userId, tripId, request));
     }
 
     @GetMapping("/{tripId}/progress")

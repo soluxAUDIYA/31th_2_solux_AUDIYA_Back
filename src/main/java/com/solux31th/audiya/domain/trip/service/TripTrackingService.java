@@ -21,7 +21,6 @@ import com.solux31th.audiya.domain.trip.tracking.TripTrackingStore;
 import com.solux31th.audiya.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +30,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 
 // 귀가 중 위치 수신, 남은 거리·ETA 계산, 경로 이탈·장시간 정지 감지 (구현 세부 기준 1번)
@@ -51,16 +51,20 @@ public class TripTrackingService {
     private final TripLocationRepository tripLocationRepository;
     private final TripTrackingStore trackingStore;
     private final TrackingPolicy policy;
-    private final ApplicationEventPublisher eventPublisher;
 
     // 귀가 행을 잠근다. 같은 귀가의 위치가 연달아 와도 추적 상태(Redis)를 차례로 갱신해서
-    // 이탈·정지 이벤트가 두 번 나가지 않고, 종료 요청과 겹쳐도 끝난 귀가에 판정하지 않는다
+    // 이탈·정지가 두 번 판정되지 않고, 종료 요청과 겹쳐도 끝난 귀가에 판정하지 않는다.
+    // 판정된 위험은 결과에 담아 돌려주고, 위험 이벤트 전달은 이 트랜잭션이 끝난 뒤 TripLocationService가 한다
     @Transactional
-    public TripLocationResponse recordLocation(Long userId, Long tripId, TripLocationRequest request) {
+    public TrackingResult recordLocation(Long userId, Long tripId, TripLocationRequest request) {
+        if (policy.isTooFarInFuture(request.recordedAt(), LocalDateTime.now(ZONE))) {
+            throw new BusinessException(TripErrorCode.LOCATION_TIME_IN_FUTURE);
+        }
         Trip trip = tripService.getOwnedTripForUpdate(userId, tripId);
         if (trip.getStatus() != TripStatus.IN_PROGRESS) {
             throw new BusinessException(TripErrorCode.TRIP_NOT_IN_PROGRESS);
         }
+        List<TripRiskEvent> risks = new ArrayList<>();
 
         // 원본 위치는 모두 기록한다 (리포트 계산 시 다시 거른다)
         tripLocationRepository.save(TripLocation.builder()
@@ -73,8 +77,19 @@ public class TripTrackingService {
 
         TrackingState state = trackingStore.find(tripId).orElse(TrackingState.empty());
         GeoPoint current = GeoPoint.of(request.latitude(), request.longitude());
-        if (!isReliable(state, current, request)) {
-            return new TripLocationResponse(state.remainingDistance(), state.etaSeconds(), isOffRoute(state));
+        Reliability reliability = checkReliability(state, current, request);
+        if (reliability == Reliability.STALE) {
+            return unchanged(state, risks);
+        }
+        if (reliability == Reliability.TOO_FAST) {
+            // 한 번 튄 좌표는 거른다. 하지만 너무 빠른 위치가 연속되면(차량 탑승 등) 실제 이동으로 보고 받아들인다.
+            // 그렇지 않으면 빠른 이동이 이어지는 동안 위치·이탈 판정이 계속 멈춘다
+            int jumpCount = state.jumpCount() + 1;
+            if (jumpCount < policy.jumpAcceptCount()) {
+                TrackingState skipped = state.withJumpCount(jumpCount);
+                trackingStore.save(tripId, skipped);
+                return unchanged(skipped, risks);
+            }
         }
 
         Route route = routeRepository.findByTripIdAndSelectedTrue(tripId).orElse(null);
@@ -100,36 +115,38 @@ public class TripTrackingService {
                 : 0;
         boolean offRouteNotified = offRouteCount > 0 && state.offRouteNotified();
         if (offRouteCount >= policy.offRouteCount() && !offRouteNotified) {
-            publish(trip, TripRiskType.OFF_ROUTE, request, String.format("경로에서 %dm 벗어남 (연속 %d회)",
-                    Math.round(distanceToPath), offRouteCount));
+            risks.add(risk(trip, TripRiskType.OFF_ROUTE, request, String.format("경로에서 %dm 벗어남 (연속 %d회)",
+                    Math.round(distanceToPath), offRouteCount)));
             offRouteNotified = true;
         }
 
-        // 장시간 정지: 기준점 반경 안에서 느린 속도가 기준 시간 이상 (목적지 근처 제외)
+        // 장시간 정지: 기준점 반경 안에 기준 시간 넘게 머물고, 그동안 평균 속도가 느림 (목적지 근처 제외).
+        // 직전 위치와의 순간 속도로 기준점을 바꾸면 GPS가 몇 m만 흔들려도 타이머가 초기화되므로,
+        // 기준점은 반경을 벗어날 때만 바꾸고 속도는 기준점 이후 평균으로 본다
         Double anchorLat = state.anchorLat();
         Double anchorLng = state.anchorLng();
         LocalDateTime anchorAt = state.anchorAt();
         boolean stoppedNotified = state.stoppedNotified();
-        boolean moving = speedSinceLast(state, current, request) >= policy.stopSpeed();
-        if (!state.hasAnchor() || moving
-                || GeoUtils.distance(new GeoPoint(anchorLat, anchorLng), current) > policy.stopRadius()) {
+        double fromAnchor = state.hasAnchor() ? GeoUtils.distance(new GeoPoint(anchorLat, anchorLng), current) : 0;
+        if (!state.hasAnchor() || fromAnchor > policy.stopRadius()) {
             anchorLat = current.lat();
             anchorLng = current.lng();
             anchorAt = request.recordedAt();
             stoppedNotified = false;
         } else if (!stoppedNotified
-                && Duration.between(anchorAt, request.recordedAt()).toSeconds() >= policy.stopSeconds()
+                && secondsBetween(anchorAt, request.recordedAt()) >= policy.stopSeconds()
+                && fromAnchor / secondsBetween(anchorAt, request.recordedAt()) < policy.stopSpeed()
                 && GeoUtils.distance(current, destination) > policy.arrivalRadius()) {
-            long stoppedSeconds = Duration.between(anchorAt, request.recordedAt()).toSeconds();
-            publish(trip, TripRiskType.STOPPED, request, String.format("반경 %dm 안에서 %d초 이상 정지",
-                    Math.round(policy.stopRadius()), stoppedSeconds));
+            long stoppedSeconds = (long) secondsBetween(anchorAt, request.recordedAt());
+            risks.add(risk(trip, TripRiskType.STOPPED, request, String.format("반경 %dm 안에서 %d초 이상 정지",
+                    Math.round(policy.stopRadius()), stoppedSeconds)));
             stoppedNotified = true;
         }
 
         TrackingState next = new TrackingState(current.lat(), current.lng(), request.recordedAt(),
-                offRouteCount, offRouteNotified, anchorLat, anchorLng, anchorAt, stoppedNotified, remaining, eta);
+                offRouteCount, offRouteNotified, anchorLat, anchorLng, anchorAt, stoppedNotified, remaining, eta, 0);
         trackingStore.save(tripId, next);
-        return new TripLocationResponse(remaining, eta, isOffRoute(next));
+        return new TrackingResult(new TripLocationResponse(remaining, eta, isOffRoute(next)), risks);
     }
 
     public TripProgressResponse getProgress(Long userId, Long tripId) {
@@ -138,7 +155,7 @@ public class TripTrackingService {
             throw new BusinessException(TripErrorCode.TRIP_NOT_IN_PROGRESS);
         }
         long elapsed = trip.getStartedAt() == null ? 0
-                : Math.max(0, Duration.between(trip.getStartedAt(), LocalDateTime.now()).toSeconds());
+                : Math.max(0, Duration.between(trip.getStartedAt(), LocalDateTime.now(ZONE)).toSeconds());
 
         TrackingState state = trackingStore.find(tripId).orElse(TrackingState.empty());
         if (state.hasLastLocation()) {
@@ -155,30 +172,28 @@ public class TripTrackingService {
 
     // 이전보다 오래된 위치거나, 걸어서 낼 수 없는 속도로 튄 위치는 판정에 쓰지 않는다.
     // 정확도가 나쁜 위치는 버리지 않고 이탈 기준 거리를 늘려서(accuracy × 2) 판정한다
-    private boolean isReliable(TrackingState state, GeoPoint current, TripLocationRequest request) {
+    private enum Reliability { OK, STALE, TOO_FAST }
+
+    // STALE: 마지막 위치보다 이전(또는 같은) 시각 → 항상 버림
+    // TOO_FAST: 걸어서 불가능한 속도로 튐 → 연속될 때만 받아들임
+    private Reliability checkReliability(TrackingState state, GeoPoint current, TripLocationRequest request) {
         if (!state.hasLastLocation()) {
-            return true;
+            return Reliability.OK;
         }
-        long seconds = Duration.between(state.lastRecordedAt(), request.recordedAt()).toSeconds();
+        double seconds = secondsBetween(state.lastRecordedAt(), request.recordedAt());
         if (seconds <= 0) {
-            return false;
+            return Reliability.STALE;
         }
         double speed = GeoUtils.distance(new GeoPoint(state.lastLat(), state.lastLng()), current) / seconds;
-        return speed <= policy.maxSpeed();
+        return speed <= policy.maxSpeed() ? Reliability.OK : Reliability.TOO_FAST;
+    }
+
+    private TrackingResult unchanged(TrackingState state, List<TripRiskEvent> risks) {
+        return new TrackingResult(
+                new TripLocationResponse(state.remainingDistance(), state.etaSeconds(), isOffRoute(state)), risks);
     }
 
     // 직전 위치에서 이번 위치까지의 속도 (m/s). 직전 위치가 없으면 0
-    private double speedSinceLast(TrackingState state, GeoPoint current, TripLocationRequest request) {
-        if (!state.hasLastLocation()) {
-            return 0;
-        }
-        long seconds = Duration.between(state.lastRecordedAt(), request.recordedAt()).toSeconds();
-        if (seconds <= 0) {
-            return 0;
-        }
-        return GeoUtils.distance(new GeoPoint(state.lastLat(), state.lastLng()), current) / seconds;
-    }
-
     private boolean isOffRoute(TrackingState state) {
         return state.offRouteCount() >= policy.offRouteCount();
     }
@@ -192,12 +207,30 @@ public class TripTrackingService {
         return policy.walkingSpeed();
     }
 
-    private void publish(Trip trip, TripRiskType type, TripLocationRequest request, String reason) {
+    // 위험 전달(RiskEventService)이 일시적으로 실패했을 때 호출한다. 해당 판정을 '아직 안 보냄'으로 되돌려서
+    // 상황이 이어지면 다음 위치(약 5초 뒤)에서 다시 판정하고 다시 전달한다. eventId는 발생 시각이 달라 새로 만들어진다
+    @Transactional
+    public void markUndelivered(Long userId, Long tripId, TripRiskType type) {
+        tripService.getOwnedTripForUpdate(userId, tripId);
+        trackingStore.find(tripId).ifPresent(state -> trackingStore.save(tripId, state.withUndelivered(
+                type == TripRiskType.OFF_ROUTE, type == TripRiskType.STOPPED)));
+    }
+
+    // 두 시각 사이 초. 약 5초 주기라 4.9초 같은 간격도 오므로 밀리초까지 살린다 (toSeconds()는 소수를 버림)
+    private static double secondsBetween(LocalDateTime from, LocalDateTime to) {
+        return Duration.between(from, to).toMillis() / 1000.0;
+    }
+
+    private TripRiskEvent risk(Trip trip, TripRiskType type, TripLocationRequest request, String reason) {
         Instant occurredAt = request.recordedAt().atZone(ZONE).toInstant();
         String eventId = type.name() + ":" + trip.getId() + ":" + occurredAt.getEpochSecond();
         log.info("귀가 위험 판정 tripId={} type={} reason={} eventId={}", trip.getId(), type, reason, eventId);
-        eventPublisher.publishEvent(new TripRiskEvent(trip.getId(), trip.getUserId(), type, reason,
-                request.latitude(), request.longitude(), occurredAt, eventId));
+        return new TripRiskEvent(trip.getId(), trip.getUserId(), type, reason,
+                request.latitude(), request.longitude(), occurredAt, eventId);
+    }
+
+    // 위치 저장 결과와 이번 위치에서 판정된 위험 목록
+    public record TrackingResult(TripLocationResponse response, List<TripRiskEvent> risks) {
     }
 
     private static BigDecimal toDecimal(Double value) {
