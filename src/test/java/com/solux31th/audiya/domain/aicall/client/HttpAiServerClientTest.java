@@ -5,14 +5,16 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.client.RestClientException;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 // 실제 AI 서버 대신 로컬 가짜 서버를 쓴다
 class HttpAiServerClientTest {
@@ -25,6 +27,8 @@ class HttpAiServerClientTest {
     private String path;
     private String key;
     private String body;
+    private long delayMillis;
+    private final CountDownLatch received = new CountDownLatch(1);
 
     @BeforeEach
     void setUp() throws IOException {
@@ -34,6 +38,12 @@ class HttpAiServerClientTest {
             path = exchange.getRequestURI().getPath();
             key = exchange.getRequestHeaders().getFirst("X-Internal-Key");
             body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            received.countDown();
+            try {
+                Thread.sleep(delayMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
             exchange.sendResponseHeaders(status, -1);
             exchange.close();
         });
@@ -42,13 +52,15 @@ class HttpAiServerClientTest {
     }
 
     @AfterEach
-    void tearDown() {
+    void tearDown() throws InterruptedException {
+        client.shutdown();
         server.stop(0);
     }
 
     @Test
-    void 내부_키와_종료_사유를_보낸다() {
+    void 내부_키와_종료_사유를_보낸다() throws InterruptedException {
         client.requestClose(7L, AiCallEndReason.TRIP_END);
+        client.shutdown();
 
         assertThat(method).isEqualTo("POST");
         assertThat(path).isEqualTo("/internal/ai-calls/7/close");
@@ -57,19 +69,22 @@ class HttpAiServerClientTest {
     }
 
     @Test
-    void 오류_응답이면_키가_없는_예외를_던진다() {
-        status = 401;
+    void AI_서버가_늦어도_호출한_쪽은_기다리지_않는다() throws InterruptedException {
+        delayMillis = 2000;
+        long started = System.nanoTime();
 
-        assertThatThrownBy(() -> client.requestClose(7L, AiCallEndReason.USER_END))
-                .isInstanceOf(RestClientException.class)
-                .hasMessageNotContaining("internal-key");
+        client.requestClose(7L, AiCallEndReason.TRIP_END);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(1));
+        assertThat(received.await(2, TimeUnit.SECONDS)).isTrue();
     }
 
     @Test
-    void 서버가_꺼져_있으면_예외를_던진다() {
-        server.stop(0);
+    void 오류_응답이나_꺼진_서버에도_예외를_던지지_않는다() {
+        status = 401;
+        assertThatCode(() -> client.requestClose(7L, AiCallEndReason.USER_END)).doesNotThrowAnyException();
 
-        assertThatThrownBy(() -> client.requestClose(7L, AiCallEndReason.USER_END))
-                .isInstanceOf(RestClientException.class);
+        server.stop(0);
+        assertThatCode(() -> client.requestClose(8L, AiCallEndReason.USER_END)).doesNotThrowAnyException();
     }
 }
