@@ -16,6 +16,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -37,6 +38,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringJUnitWebConfig(EmergencyStreamSecurityTest.Config.class)
+@TestPropertySource(properties = {
+        "app.internal.api-key=test-only-internal-key-0123456789abcdef",
+        "app.jwt.secret=test-only-jwt-secret-0123456789abcdef",
+        "app.ai-call.ticket-secret=test-only-ai-ticket-secret-0123456789abcdef"
+})
 class EmergencyStreamSecurityTest {
 
     private static final String URL = "/trips/12/emergency/stream";

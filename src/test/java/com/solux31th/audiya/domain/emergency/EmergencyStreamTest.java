@@ -1,6 +1,9 @@
 package com.solux31th.audiya.domain.emergency;
 
 import com.solux31th.audiya.domain.emergency.dto.EmergencyStateResponse;
+import com.solux31th.audiya.domain.emergency.entity.EmergencyEvent;
+import com.solux31th.audiya.domain.emergency.entity.EmergencyEventLog;
+import org.springframework.test.util.ReflectionTestUtils;
 import com.solux31th.audiya.domain.emergency.repository.EmergencyEventLogRepository;
 import com.solux31th.audiya.domain.emergency.repository.EmergencyEventRepository;
 import com.solux31th.audiya.domain.emergency.service.EmergencyService;
@@ -41,12 +44,37 @@ class EmergencyStreamTest {
     @Test
     void skipsCurrentCursorAndResyncsUnknownCursor() {
         givenTrip();
-        when(logs.latestLogId(12L)).thenReturn(15L);
+        when(logs.logCount(12L)).thenReturn(15L);
         assertThat(service.streamUpdate(7L, 12L, "12:15")).isEmpty();
         verifyNoInteractions(events);
         var snapshot = service.streamUpdate(7L, 12L, "99:15").orElseThrow();
         assertThat(snapshot.id()).isEqualTo("12:15");
         assertThat(snapshot.state().state()).isEqualTo("NORMAL");
+    }
+
+    @Test
+    void lateCommittedLowerIdResultChangesCursorAndResyncs() {
+        givenTrip();
+        var now = Instant.now();
+        var event = EmergencyEvent.manualSos(12L, now);
+        ReflectionTestUtils.setField(event, "id", 41L);
+        when(events.findFirstByTripIdAndStatusInOrderByIdDesc(12L,
+                List.of(EmergencyEvent.Status.WATCH, EmergencyEvent.Status.ESCALATED))).thenReturn(Optional.of(event));
+        var queued = EmergencyEventLog.record(41L, "SMS_QUEUED", "ESCALATED", "queued", now, null);
+        var sent = EmergencyEventLog.record(41L, "SMS_SENT", "ESCALATED", "sent", now.plusSeconds(1), null);
+        var risk = EmergencyEventLog.record(41L, "OFF_ROUTE", "ESCALATED", "risk", now.plusSeconds(2), null);
+        ReflectionTestUtils.setField(queued, "id", 10L);
+        ReflectionTestUtils.setField(sent, "id", 11L);
+        ReflectionTestUtils.setField(risk, "id", 12L);
+        when(logs.logCount(12L)).thenReturn(2L, 3L, 3L);
+        when(logs.findByEmergencyEventIdOrderByOccurredAtAscIdAsc(41L))
+                .thenReturn(List.of(queued, risk), List.of(queued, sent, risk));
+        var first = service.streamUpdate(7L, 12L, null).orElseThrow();
+        assertThat(first.state().notificationStatus()).isEqualTo("QUEUED");
+        var update = service.streamUpdate(7L, 12L, first.id()).orElseThrow();
+        assertThat(update.state().notificationStatus()).isEqualTo("SENT");
+        assertThat(update.eventsSince(first)).containsExactly("NOTIFICATION_UPDATED");
+        assertThat(service.streamUpdate(7L, 12L, first.id()).orElseThrow().state().notificationStatus()).isEqualTo("SENT");
     }
 
     @Test

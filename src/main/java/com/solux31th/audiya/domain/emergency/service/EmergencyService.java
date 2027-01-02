@@ -38,7 +38,7 @@ public class EmergencyService {
     public Optional<EmergencySnapshot> streamUpdate(Long userId, Long tripId, String lastId) {
         Trip trip = requireOwner(userId, tripId);
         boolean ended = trip.getStatus() == TripStatus.COMPLETED || trip.getStatus() == TripStatus.CANCELLED;
-        String id = tripId + ":" + (ended ? "end" : logRepository.latestLogId(tripId));
+        String id = tripId + ":" + (ended ? "end" : logRepository.logCount(tripId));
         if (!ended && id.equals(lastId)) {
             return Optional.empty();
         }

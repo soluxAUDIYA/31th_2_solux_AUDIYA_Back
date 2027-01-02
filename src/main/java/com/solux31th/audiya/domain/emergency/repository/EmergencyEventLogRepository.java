@@ -12,11 +12,11 @@ public interface EmergencyEventLogRepository extends JpaRepository<EmergencyEven
     List<EmergencyEventLog> findByEmergencyEventIdOrderByOccurredAtAscIdAsc(Long emergencyEventId);
 
     @Query("""
-            select coalesce(max(l.id), 0) from EmergencyEventLog l
+            select count(l.id) from EmergencyEventLog l
             join EmergencyEvent e on e.id = l.emergencyEventId
             where e.tripId = :tripId
             """)
-    long latestLogId(Long tripId);
+    long logCount(Long tripId);
 
     Optional<EmergencyEventLog> findBySourceEventKey(String sourceEventKey);
 }
