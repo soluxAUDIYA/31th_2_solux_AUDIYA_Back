@@ -11,16 +11,19 @@ import com.solux31th.audiya.domain.trip.dto.response.TripCreateResponse;
 import com.solux31th.audiya.domain.trip.dto.response.TripDetailResponse;
 import com.solux31th.audiya.domain.trip.dto.response.TripEndResponse;
 import com.solux31th.audiya.domain.trip.dto.response.TripListResponse;
+import com.solux31th.audiya.domain.trip.dto.response.TripReportResponse;
 import com.solux31th.audiya.domain.trip.dto.response.TripStartResponse;
 import com.solux31th.audiya.domain.trip.entity.Trip;
 import com.solux31th.audiya.domain.trip.entity.TripEndType;
 import com.solux31th.audiya.domain.trip.entity.TripReport;
 import com.solux31th.audiya.domain.trip.entity.TripStatus;
+import com.solux31th.audiya.domain.trip.event.TripArrivedEvent;
 import com.solux31th.audiya.domain.trip.exception.TripErrorCode;
 import com.solux31th.audiya.domain.trip.repository.TripReportRepository;
 import com.solux31th.audiya.domain.trip.repository.TripRepository;
 import com.solux31th.audiya.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -28,7 +31,6 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +52,8 @@ public class TripService {
     private final RouteRepository routeRepository;
     private final TripReportRepository tripReportRepository;
     private final AiCallService aiCallService;
+    private final TripReportCalculator tripReportCalculator;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public TripCreateResponse createTrip(Long userId, TripCreateRequest request) {
@@ -122,7 +126,10 @@ public class TripService {
         }
         trip.complete(now);
         aiCallService.endConnectedSessions(tripId, AiCallEndReason.TRIP_END);
-        TripReport report = tripReportRepository.save(createReport(trip));
+        TripReport report = tripReportRepository.save(tripReportCalculator.calculate(trip));
+        // 보호자 도착 알림은 emergency 도메인이 이 이벤트를 받아 보낸다
+        eventPublisher.publishEvent(new TripArrivedEvent(trip.getId(), trip.getUserId(), report.getId(),
+                report.getArrivedAt()));
         return TripEndResponse.of(trip, report.getId());
     }
 
@@ -134,6 +141,13 @@ public class TripService {
                 : tripReportRepository.findByTripIdIn(tripIds).stream()
                         .collect(Collectors.toMap(TripReport::getTripId, Function.identity()));
         return TripListResponse.of(trips, reportsByTripId);
+    }
+
+    public TripReportResponse getReport(Long userId, Long tripId) {
+        getOwnedTrip(userId, tripId);
+        return tripReportRepository.findByTripId(tripId)
+                .map(TripReportResponse::from)
+                .orElseThrow(() -> new BusinessException(TripErrorCode.TRIP_REPORT_NOT_FOUND));
     }
 
     public TripDetailResponse getTrip(Long userId, Long tripId) {
@@ -162,23 +176,6 @@ public class TripService {
             throw new BusinessException(TripErrorCode.TRIP_ACCESS_DENIED);
         }
         return trip;
-    }
-
-    // 기본 리포트: 소요 시간과 선택 경로 거리만 채운다.
-    // TODO: 6단계에서 위치 기록 기반 이동 거리, 통과 시설 수 계산으로 교체한다.
-    private TripReport createReport(Trip trip) {
-        Integer totalDuration = trip.getStartedAt() == null
-                ? null
-                : (int) Duration.between(trip.getStartedAt(), trip.getEndedAt()).toSeconds();
-        Integer totalDistance = routeRepository.findByTripIdAndSelectedTrue(trip.getId())
-                .map(Route::getTotalDistance)
-                .orElse(null);
-        return TripReport.builder()
-                .tripId(trip.getId())
-                .totalDuration(totalDuration)
-                .totalDistance(totalDistance)
-                .arrivedAt(trip.getEndedAt())
-                .build();
     }
 
     private boolean isActiveTripConflict(DataIntegrityViolationException e) {

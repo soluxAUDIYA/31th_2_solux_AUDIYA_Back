@@ -1,6 +1,9 @@
 package com.solux31th.audiya.domain.trip.service;
 
+import com.solux31th.audiya.domain.trip.dto.response.TripReportResponse;
+import com.solux31th.audiya.domain.trip.entity.TripReport;
 import com.solux31th.audiya.domain.trip.repository.TripLocationRepository;
+import com.solux31th.audiya.domain.trip.repository.TripReportRepository;
 import com.solux31th.audiya.domain.trip.tracking.TripTrackingStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -20,6 +23,7 @@ public class TripQueryService {
 
     private final TripTrackingStore trackingStore;
     private final TripLocationRepository tripLocationRepository;
+    private final TripReportRepository tripReportRepository;
 
     // 최신 위치: Redis의 판정 위치를 우선 쓰고, 없으면 DB에 기록된 마지막 위치
     public Optional<LatestLocation> getLatestLocation(Long tripId) {
@@ -33,6 +37,17 @@ public class TripQueryService {
         return tripLocationRepository.findFirstByTripIdOrderByRecordedAtDescIdDesc(tripId)
                 .map(location -> new LatestLocation(tripId, location.getLatitude(), location.getLongitude(),
                         location.getRecordedAt()));
+    }
+
+    // 귀가 리포트 (도착 처리 전이면 empty). 보호자 리포트 화면 등에 사용
+    public Optional<TripReportResponse> getReport(Long tripId) {
+        return tripReportRepository.findByTripId(tripId).map(TripReportResponse::from);
+    }
+
+    // 보호자 도착 알림을 보낸 뒤 호출한다
+    @Transactional
+    public void markArrivalNotified(Long tripId) {
+        tripReportRepository.findByTripId(tripId).ifPresent(TripReport::markArrivalNotified);
     }
 
     public record LatestLocation(Long tripId, BigDecimal latitude, BigDecimal longitude, LocalDateTime recordedAt) {

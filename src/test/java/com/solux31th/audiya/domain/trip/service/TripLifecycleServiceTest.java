@@ -14,6 +14,7 @@ import com.solux31th.audiya.domain.trip.entity.Trip;
 import com.solux31th.audiya.domain.trip.entity.TripEndType;
 import com.solux31th.audiya.domain.trip.entity.TripReport;
 import com.solux31th.audiya.domain.trip.entity.TripStatus;
+import com.solux31th.audiya.domain.trip.event.TripArrivedEvent;
 import com.solux31th.audiya.domain.trip.exception.TripErrorCode;
 import com.solux31th.audiya.domain.trip.repository.TripReportRepository;
 import com.solux31th.audiya.domain.trip.repository.TripRepository;
@@ -21,9 +22,11 @@ import com.solux31th.audiya.global.exception.BusinessException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -62,6 +65,12 @@ class TripLifecycleServiceTest {
 
     @Mock
     private AiCallService aiCallService;
+
+    @Mock
+    private TripReportCalculator tripReportCalculator;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private TripService tripService;
@@ -140,7 +149,8 @@ class TripLifecycleServiceTest {
         Trip trip = trip(USER_ID);
         trip.start(LocalDateTime.now().minusMinutes(15));
         given(tripRepository.findByIdForUpdate(TRIP_ID)).willReturn(Optional.of(trip));
-        given(routeRepository.findByTripIdAndSelectedTrue(TRIP_ID)).willReturn(Optional.empty());
+        given(tripReportCalculator.calculate(trip)).willReturn(
+                TripReport.builder().tripId(TRIP_ID).totalDuration(900).arrivedAt(LocalDateTime.now()).build());
         given(tripReportRepository.save(any(TripReport.class))).willAnswer(invocation -> {
             TripReport saved = invocation.getArgument(0);
             ReflectionTestUtils.setField(saved, "id", 7L);
@@ -153,6 +163,20 @@ class TripLifecycleServiceTest {
         assertThat(response.tripReportId()).isEqualTo(7L);
         assertThat(response.endedAt()).isNotNull();
         verify(aiCallService).endConnectedSessions(TRIP_ID, AiCallEndReason.TRIP_END);
+        ArgumentCaptor<TripArrivedEvent> captor = ArgumentCaptor.forClass(TripArrivedEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        assertThat(captor.getValue().tripReportId()).isEqualTo(7L);
+    }
+
+    @Test
+    @DisplayName("리포트가 없는 귀가는 TRIP_REPORT_NOT_FOUND")
+    void getReport_whenMissing() {
+        given(tripRepository.findById(TRIP_ID)).willReturn(Optional.of(trip(USER_ID)));
+        given(tripReportRepository.findByTripId(TRIP_ID)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> tripService.getReport(USER_ID, TRIP_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(TripErrorCode.TRIP_REPORT_NOT_FOUND);
     }
 
     @Test
