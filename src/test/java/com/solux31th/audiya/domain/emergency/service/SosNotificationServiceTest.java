@@ -13,6 +13,7 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
 
 import java.util.List;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,6 +27,7 @@ class SosNotificationServiceTest {
     private final SmsService sms = mock();
     private final EmergencyEventLogRepository logs = mock();
     private final TaskExecutor executor = mock();
+    private final SosResolutionNotificationService resolution = mock();
     private final SosNotificationService service;
     private final EmergencyEvent event = mock();
 
@@ -33,7 +35,7 @@ class SosNotificationServiceTest {
     SosNotificationServiceTest() {
         ObjectProvider<SosContactSource> contacts = mock(ObjectProvider.class);
         when(contacts.getIfAvailable()).thenReturn(source);
-        service = new SosNotificationService(contacts, links, publisher, sms, logs, executor);
+        service = new SosNotificationService(contacts, links, publisher, sms, logs, executor, new ObjectMapper(), resolution);
         when(event.getId()).thenReturn(10L);
         when(event.getTripId()).thenReturn(12L);
     }
@@ -48,19 +50,19 @@ class SosNotificationServiceTest {
     @Test
     void recordsSuccessAfterAllRecipientsAreSent() {
         when(sms.send(any())).thenReturn(SmsSendResult.success("ok"));
-        checkDispatch("SMS_SENT");
+        checkDispatch("SMS_SENT", List.of(101L, 102L));
     }
 
     @Test
     void continuesAfterOneRecipientFails() {
         when(sms.send(any())).thenThrow(new IllegalStateException()).thenReturn(SmsSendResult.success("ok"));
-        checkDispatch("SMS_PARTIAL_FAILURE");
+        checkDispatch("SMS_PARTIAL_FAILURE", List.of(102L));
     }
 
     @Test
     void recordsFailureWhenAllSendsFail() {
         when(sms.send(any())).thenReturn(SmsSendResult.fail("FAIL", "발송 실패"));
-        checkDispatch("SMS_FAILED");
+        checkDispatch("SMS_FAILED", List.of());
     }
 
     @Test
@@ -82,16 +84,23 @@ class SosNotificationServiceTest {
         return dispatch.getValue();
     }
 
-    private void checkDispatch(String expected) {
+    private void checkDispatch(String expected, List<Long> expectedTokenIds) {
         when(links.issue(anyLong(), anyLong(), anyLong(), anyString()))
-                .thenReturn(new GuardianLinkService.Link(1L, "https://example.invalid/sos"));
+                .thenReturn(new GuardianLinkService.Link(101L, "https://example.invalid/sos"),
+                        new GuardianLinkService.Link(102L, "https://example.invalid/sos"));
         service.dispatch(prepare());
         var task = ArgumentCaptor.forClass(Runnable.class);
         verify(executor).execute(task.capture());
         verifyNoInteractions(sms, logs);
         task.getValue().run();
         verify(sms, times(2)).send(any());
-        verify(logs).save(argThat(log -> expected.equals(log.getEventType())
-                && "sos-result:10".equals(log.getSourceEventKey())));
+        var captor = ArgumentCaptor.forClass(com.solux31th.audiya.domain.emergency.entity.EmergencyEventLog.class);
+        verify(logs).save(captor.capture());
+        var entry = captor.getValue();
+        assertEquals(expected, entry.getEventType());
+        assertEquals("sos-result:10", entry.getSourceEventKey());
+        assertEquals(expectedTokenIds, new ObjectMapper()
+                .readValue(entry.getDetail(), SosNotificationService.SentReceipt.class).sentTokenIds());
+        verify(resolution).onSosFinished(10L);
     }
 }

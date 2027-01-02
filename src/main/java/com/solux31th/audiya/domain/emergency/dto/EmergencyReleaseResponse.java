@@ -8,8 +8,8 @@ public record EmergencyReleaseResponse(
         Long tripId, Long emergencyEventId, String state, String incidentStatus,
         Long version, String checkInStatus, Instant releasedAt, String notificationStatus
 ) {
-    public static EmergencyReleaseResponse from(EmergencyEvent event) {
+    public static EmergencyReleaseResponse from(EmergencyEvent event, String notificationStatus) {
         return new EmergencyReleaseResponse(event.getTripId(), event.getId(), "NORMAL", event.getStatus().name(),
-                event.getVersion(), "CONFIRMED", event.getResolvedAt(), "NOT_REQUESTED");
+                event.getVersion(), "CONFIRMED", event.getResolvedAt(), notificationStatus);
     }
 }

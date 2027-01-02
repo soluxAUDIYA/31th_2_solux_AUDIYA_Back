@@ -33,6 +33,7 @@ public class EmergencyReleaseService {
     private final EmergencyEventRepository events;
     private final EmergencyEventLogRepository logs;
     private final ObjectMapper mapper;
+    private final SosResolutionNotificationService resolutionNotifications;
 
     @Transactional
     public EmergencyReleaseResponse release(Long userId, Long tripId, Long eventId,
@@ -74,15 +75,18 @@ public class EmergencyReleaseService {
             throw new BusinessException(ReleaseErrorCode.RELEASE_CONFLICT);
         }
 
+        Status previousStatus = event.getStatus();
         event.releaseByButton(request.expectedVersion(), Instant.now());
         try {
             events.flush();
         } catch (OptimisticLockingFailureException ex) {
             throw new BusinessException(ReleaseErrorCode.VERSION_CONFLICT);
         }
-        var response = EmergencyReleaseResponse.from(event);
+        String notificationStatus = previousStatus == Status.ESCALATED
+                ? resolutionNotifications.prepare(event) : "NOT_REQUESTED";
+        var response = EmergencyReleaseResponse.from(event, notificationStatus);
         String detail = mapper.writeValueAsString(new ReleaseReceipt(request, response));
-        logs.save(EmergencyEventLog.release(event, requestKey, detail));
+        logs.save(EmergencyEventLog.release(event, previousStatus, requestKey, detail));
         return response;
     }
 
