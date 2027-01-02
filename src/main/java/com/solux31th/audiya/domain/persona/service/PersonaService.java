@@ -34,7 +34,7 @@ public class PersonaService {
     return new PersonaListResponse(personaRepository.findAllByOrderByIdAsc().stream()
       .map(persona -> new AiPersonaResponse(persona.getId(), persona.getDefaultName(),
         names.getOrDefault(persona.getId(), persona.getDefaultName()),
-        persona.getDescription(), persona.getPrompt(), persona.getImageUrl()))
+        persona.getDescription(), persona.getPrompt(), persona.getImageUrl(), persona.getVoice()))
       .toList());
   }
 
@@ -44,7 +44,7 @@ public class PersonaService {
     AiPersona persona = settingRepository.findByUser_Id(userId)
       .map(AiSetting::getPersona).orElseGet(() -> findPersona(DEFAULT_PERSONA_ID));
     return new AiSettingResponse(persona.getId(), resolveName(userId, persona),
-      persona.getDescription(), persona.getPrompt(), persona.getImageUrl());
+      persona.getDescription(), persona.getPrompt(), persona.getImageUrl(), persona.getVoice());
   }
 
   @Transactional
@@ -64,7 +64,8 @@ public class PersonaService {
     AiSetting setting = settingRepository.findByUser_Id(userId)
       .orElseGet(() -> settingRepository.save(new AiSetting(user, persona)));
     setting.select(persona);
-    return new PersonaSelectionResponse(persona.getId(), resolveName(userId, persona), true);
+    return new PersonaSelectionResponse(
+      persona.getId(), resolveName(userId, persona), true, persona.getVoice());
   }
 
   private String resolveName(Long userId, AiPersona persona) {
