@@ -62,6 +62,7 @@ class AiCallInternalServiceTest {
     void 진행_중인_통화의_설정을_조회한다() {
         var context = service.getContext(10L);
 
+        assertThat(context.tripId()).isEqualTo(2L);
         assertThat(context.userName()).isEqualTo("다은");
         assertThat(context.persona().name()).isEqualTo("민지");
         assertThat(context.maxDurationSeconds()).isEqualTo(120);
