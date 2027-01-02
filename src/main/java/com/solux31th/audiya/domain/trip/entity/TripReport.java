@@ -67,4 +67,9 @@ public class TripReport {
         this.arrivedAt = arrivedAt;
         this.arrivalNotified = false;
     }
+
+    // 보호자 도착 알림을 보냈을 때
+    public void markArrivalNotified() {
+        this.arrivalNotified = true;
+    }
 }
