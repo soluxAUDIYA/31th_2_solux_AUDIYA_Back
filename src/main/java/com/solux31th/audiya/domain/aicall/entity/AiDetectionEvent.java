@@ -42,8 +42,8 @@ public class AiDetectionEvent {
     @Column(name = "trip_id", nullable = false)
     private Long tripId;
 
-    // 통화 없이 감지하면 null
-    @Column(name = "ai_call_session_id")
+    // 감지는 AI 통화 중에만 한다
+    @Column(name = "ai_call_session_id", nullable = false)
     private Long aiCallSessionId;
 
     @Enumerated(EnumType.STRING)

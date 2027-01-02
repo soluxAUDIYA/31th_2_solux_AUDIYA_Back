@@ -52,7 +52,7 @@ public class AiDetectionService {
             throw new BusinessException(AiCallErrorCode.TRIP_NOT_IN_PROGRESS);
         }
         // 통화가 끝난 직후의 감지도 받으므로 통화 상태는 보지 않는다
-        if (request.aiCallSessionId() != null && aiCallSessionRepository.findById(request.aiCallSessionId())
+        if (aiCallSessionRepository.findById(request.aiCallSessionId())
                 .filter(session -> session.getTripId().equals(request.tripId()))
                 .isEmpty()) {
             throw new BusinessException(AiCallErrorCode.AI_CALL_NOT_FOUND);

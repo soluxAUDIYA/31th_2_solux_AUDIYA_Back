@@ -42,6 +42,9 @@ class AiDetectionServiceTest {
         when(trips.findByIdForUpdate(1L)).thenReturn(Optional.of(trip));
         when(events.findByEventId("e-1")).thenReturn(Optional.empty());
         when(events.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        AiCallSession session = mock(AiCallSession.class);
+        when(session.getTripId()).thenReturn(1L);
+        when(sessions.findById(301L)).thenReturn(Optional.of(session));
     }
 
     private AiDetectionRequest request(Long sessionId, String type) {
@@ -57,7 +60,7 @@ class AiDetectionServiceTest {
 
     @Test
     void 감지를_서울_시각으로_저장한다() {
-        service.receive(request(null, "SCREAM"));
+        service.receive(request(301L, "SCREAM"));
 
         ArgumentCaptor<AiDetectionEvent> saved = ArgumentCaptor.forClass(AiDetectionEvent.class);
         verify(events).save(saved.capture());
@@ -75,7 +78,7 @@ class AiDetectionServiceTest {
         when(events.findByEventId("e-1")).thenReturn(Optional.of(event));
         when(trip.getStatus()).thenReturn(TripStatus.COMPLETED);
 
-        assertThat(service.receive(request(null, "SCREAM")).aiDetectionEventId()).isEqualTo(7L);
+        assertThat(service.receive(request(301L, "SCREAM")).aiDetectionEventId()).isEqualTo(7L);
         verify(events, never()).save(any());
     }
 
@@ -85,21 +88,21 @@ class AiDetectionServiceTest {
         when(event.getTripId()).thenReturn(2L);
         when(events.findByEventId("e-1")).thenReturn(Optional.of(event));
 
-        assertRejected(request(null, "SCREAM"), AiCallErrorCode.AI_DETECTION_CONFLICT);
+        assertRejected(request(301L, "SCREAM"), AiCallErrorCode.AI_DETECTION_CONFLICT);
     }
 
     @Test
     void 없는_귀가는_거절한다() {
         when(trips.findByIdForUpdate(1L)).thenReturn(Optional.empty());
 
-        assertRejected(request(null, "SCREAM"), AiCallErrorCode.TRIP_NOT_FOUND);
+        assertRejected(request(301L, "SCREAM"), AiCallErrorCode.TRIP_NOT_FOUND);
     }
 
     @Test
     void 진행_중이_아닌_귀가는_거절한다() {
         when(trip.getStatus()).thenReturn(TripStatus.COMPLETED);
 
-        assertRejected(request(null, "SCREAM"), AiCallErrorCode.TRIP_NOT_IN_PROGRESS);
+        assertRejected(request(301L, "SCREAM"), AiCallErrorCode.TRIP_NOT_IN_PROGRESS);
     }
 
     @Test

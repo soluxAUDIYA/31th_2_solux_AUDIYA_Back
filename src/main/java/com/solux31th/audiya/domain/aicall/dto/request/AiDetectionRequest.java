@@ -13,7 +13,7 @@ import java.time.Instant;
 public record AiDetectionRequest(
         @NotBlank @Size(max = 95) String eventId,
         @NotNull Long tripId,
-        Long aiCallSessionId,
+        @NotNull Long aiCallSessionId,
         @NotNull @Pattern(regexp = "SCREAM|KEYWORD_DANGER|KEYWORD_RELEASE") String eventType,
         @DecimalMin("0") @DecimalMax("1") BigDecimal score,
         @Size(max = 50) String modelVersion,
