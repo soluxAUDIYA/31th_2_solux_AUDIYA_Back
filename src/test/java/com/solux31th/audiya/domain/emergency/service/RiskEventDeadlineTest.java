@@ -26,7 +26,9 @@ class RiskEventDeadlineTest {
         EmergencyEventRepository events = mock();
         EmergencyEventLogRepository logs = mock();
         SosNotificationService notifications = mock();
-        RiskEventService service = new RiskEventService(em, mock(), events, logs, mock(), notifications, mock(), mock(), mock());
+        AutoSosReadiness readiness = mock();
+        when(readiness.status()).thenReturn(AutoSosReadiness.Status.DISABLED);
+        RiskEventService service = new RiskEventService(em, mock(), events, logs, mock(), notifications, mock(), mock(), mock(), readiness);
         EmergencyDeadlineScheduler scheduler = new EmergencyDeadlineScheduler(events, service);
 
         var first = deadline(1L, 11L);
@@ -56,6 +58,7 @@ class RiskEventDeadlineTest {
         assertThat(firstEvent.getStatus()).isEqualTo(EmergencyEvent.Status.ESCALATED);
         verify(notifications).prepare(21L, firstEvent);
         verify(notifications, times(1)).prepare(22L, secondEvent);
+        verifyNoInteractions(readiness);
     }
 
     private EmergencyEventRepository.Deadline deadline(Long id, Long tripId) {

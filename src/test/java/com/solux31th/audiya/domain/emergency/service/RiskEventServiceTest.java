@@ -45,15 +45,17 @@ class RiskEventServiceTest {
     private final RiskEventReceiptRepository receipts = mock();
     private final SosNotificationService notifications = mock();
     private final PlatformTransactionManager transactions = mock();
+    private final AutoSosReadiness readiness = mock();
     private final JsonMapper mapper = new JsonMapper();
     private final RiskEventService service = new RiskEventService(em, emergency, events, logs,
-            receipts, notifications, mapper, VALIDATORS.getValidator(), transactions);
+            receipts, notifications, mapper, VALIDATORS.getValidator(), transactions, readiness);
     private final Instant now = Instant.parse("2026-11-08T12:35:00Z");
     private final RiskEventRequest request = new RiskEventRequest("risk-1", "OFF_ROUTE", "경로 이탈", now);
 
     @BeforeEach
     void setup() {
         service.setInitialWaitSeconds(15);
+        when(readiness.status()).thenReturn(AutoSosReadiness.Status.READY);
         when(transactions.getTransaction(any())).thenAnswer(invocation -> new SimpleTransactionStatus());
     }
 
@@ -82,6 +84,54 @@ class RiskEventServiceTest {
         verify(logs, times(2)).save(any());
         verify(transactions).commit(any());
         verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void blocksNewWatchWhenDisabledOrIntegrationIsUnavailableAndDoesNotAcknowledge() {
+        when(em.find(Trip.class, 12L, LockModeType.PESSIMISTIC_WRITE)).thenReturn(Trip.builder().userId(7L).build());
+        for (var status : List.of(AutoSosReadiness.Status.DISABLED, AutoSosReadiness.Status.CONTACT_UNAVAILABLE,
+                AutoSosReadiness.Status.LINK_UNAVAILABLE, AutoSosReadiness.Status.SMS_SENDER_UNAVAILABLE,
+                AutoSosReadiness.Status.CHECK_FAILED)) {
+            when(readiness.status()).thenReturn(status);
+            assertThatThrownBy(() -> service.receive(12L, request))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            ex -> assertThat(ex.getErrorCode()).isEqualTo(EmergencyErrorCode.AUTO_SOS_UNAVAILABLE));
+        }
+        verifyNoInteractions(events, logs, notifications);
+        verify(receipts, never()).save(any());
+        verify(transactions, times(5)).rollback(any());
+    }
+
+    @Test
+    void existingWatchAndEscalatedIncidentStillReceiveRiskWhileDisabled() {
+        when(em.find(Trip.class, 12L, LockModeType.PESSIMISTIC_WRITE)).thenReturn(Trip.builder().userId(7L).build());
+        when(readiness.status()).thenReturn(AutoSosReadiness.Status.DISABLED);
+        var event = EmergencyEvent.watch(12L, "STOPPED", now, now, 15);
+        ReflectionTestUtils.setField(event, "id", 41L);
+        when(emergency.activeEvent(12L)).thenReturn(Optional.of(event));
+        when(receipts.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        assertThat(service.receive(12L, request).state()).isEqualTo("WATCH");
+        event.escalate(now);
+        var second = new RiskEventRequest("risk-2", "STOPPED", "정지", now);
+        assertThat(service.receive(12L, second).state()).isEqualTo("ESCALATED");
+        verify(events, never()).save(any());
+        verify(logs, times(2)).save(any());
+        verifyNoInteractions(notifications, readiness);
+    }
+
+    @Test
+    void previouslyAcceptedEventReplaysWhileDisabled() {
+        when(em.find(Trip.class, 12L, LockModeType.PESSIMISTIC_WRITE)).thenReturn(Trip.builder().userId(7L).build());
+        when(readiness.status()).thenReturn(AutoSosReadiness.Status.DISABLED);
+        var event = EmergencyEvent.watch(12L, "OFF_ROUTE", now, now, 15);
+        ReflectionTestUtils.setField(event, "id", 41L);
+        when(receipts.findByEventId("risk-1")).thenReturn(Optional.of(
+                new RiskEventReceipt("risk-1", 12L, mapper.writeValueAsString(request), now, event)));
+        var result = service.receive(12L, request);
+        assertThat(result.accepted()).isTrue();
+        assertThat(result.duplicate()).isTrue();
+        assertThat(result.emergencyEventId()).isEqualTo(41L);
+        verifyNoInteractions(readiness, events, logs);
     }
 
     @Test

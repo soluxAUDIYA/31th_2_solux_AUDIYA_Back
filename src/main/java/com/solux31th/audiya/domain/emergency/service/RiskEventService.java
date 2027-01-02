@@ -46,6 +46,7 @@ public class RiskEventService {
     private final ObjectMapper mapper;
     private final Validator validator;
     private final PlatformTransactionManager transactionManager;
+    private final AutoSosReadiness autoSosReadiness;
     private int initialWaitSeconds;
 
     @Value("${app.emergency.initial-wait-seconds:15}")
@@ -92,6 +93,10 @@ public class RiskEventService {
         EmergencyEvent event = null;
         if (active(trip)) {
             var current = emergency.activeEvent(tripId);
+            // 신규 위험 확인만 차단한다. 재시도·이미 열린 사건·기존 마감 처리는 유지한다.
+            if (current.isEmpty() && autoSosReadiness.status() != AutoSosReadiness.Status.READY) {
+                throw new BusinessException(EmergencyErrorCode.AUTO_SOS_UNAVAILABLE);
+            }
             event = current.orElseGet(() -> events.save(EmergencyEvent.watch(
                     tripId, request.type(), request.occurredAt(), now, initialWaitSeconds)));
             String before = current.isEmpty() ? "NORMAL" : event.getStatus().name();

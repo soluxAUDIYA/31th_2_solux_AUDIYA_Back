@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 @Getter
 @RequiredArgsConstructor
 public enum EmergencyErrorCode implements ErrorCode {
+    AUTO_SOS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "자동 SOS 신규 접수를 사용할 수 없습니다."),
     INVALID_IDEMPOTENCY_KEY(HttpStatus.BAD_REQUEST, "Idempotency-Key에 UUID가 필요합니다."),
     IDEMPOTENCY_CONFLICT(HttpStatus.CONFLICT, "다른 요청에 사용한 키입니다."),
     TRIP_NOT_FOUND(HttpStatus.NOT_FOUND, "귀가 정보를 찾을 수 없습니다."),
