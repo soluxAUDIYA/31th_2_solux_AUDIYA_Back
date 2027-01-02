@@ -6,6 +6,7 @@ import jakarta.persistence.EntityListeners;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -20,7 +21,10 @@ import java.time.LocalDateTime;
 // 귀가 중 기록되는 위치 (ERD trip_location). updated_at이 없어 BaseTimeEntity를 상속하지 않는다.
 @Getter
 @Entity
-@Table(name = "trip_location")
+@Table(
+        name = "trip_location",
+        indexes = @Index(name = "idx_trip_location_trip_id_recorded_at", columnList = "trip_id, recorded_at")
+)
 @EntityListeners(AuditingEntityListener.class)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class TripLocation {
