@@ -43,6 +43,7 @@ public class AiCallInternalService {
         Integer allowed = session.getMaxDurationSeconds();
         return new AiCallContextResponse(
                 session.getId(),
+                session.getTripId(),
                 userCallNameReader.findFor(session.getUserId()).orElse(null),
                 aiPersonaReader.findProfile(session.getUserId(), session.getAiPersonaId()),
                 session.getModel(),
