@@ -36,6 +36,8 @@ app:
     secret: ${JWT_SECRET}
   ai-call:
     ws-base-url: ${AI_WS_BASE_URL:ws://localhost:8000}
+    # 백엔드가 AI 서버를 호출하는 주소 (통화 강제 종료)
+    server-url: ${AI_SERVER_URL:http://localhost:8000}
     # 32자 이상. AI 서버와 공유하므로 JWT_SECRET과 다른 값을 쓴다
     ticket-secret: ${AI_CALL_TICKET_SECRET}
     ticket-ttl-seconds: 60
