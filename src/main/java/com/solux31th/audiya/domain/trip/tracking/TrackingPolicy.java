@@ -21,6 +21,7 @@ public class TrackingPolicy {
     private final double walkingSpeed;
     private final long maxFutureSkewSeconds;
     private final int jumpAcceptCount;
+    private final double stopJitter;
 
     public TrackingPolicy(@Value("${app.trip.tracking.off-route-distance-m:50}") double offRouteDistance,
                           @Value("${app.trip.tracking.off-route-count:2}") int offRouteCount,
@@ -32,7 +33,8 @@ public class TrackingPolicy {
                           @Value("${app.trip.tracking.arrival-radius-m:50}") double arrivalRadius,
                           @Value("${app.trip.tracking.walking-speed-mps:1.1}") double walkingSpeed,
                           @Value("${app.trip.tracking.max-future-skew-seconds:300}") long maxFutureSkewSeconds,
-                          @Value("${app.trip.tracking.jump-accept-count:3}") int jumpAcceptCount) {
+                          @Value("${app.trip.tracking.jump-accept-count:3}") int jumpAcceptCount,
+                          @Value("${app.trip.tracking.stop-jitter-m:4}") double stopJitter) {
         this.offRouteDistance = offRouteDistance;
         this.offRouteCount = offRouteCount;
         this.accuracyThreshold = accuracyThreshold;
@@ -44,6 +46,16 @@ public class TrackingPolicy {
         this.walkingSpeed = walkingSpeed;
         this.maxFutureSkewSeconds = maxFutureSkewSeconds;
         this.jumpAcceptCount = jumpAcceptCount;
+        this.stopJitter = stopJitter;
+    }
+
+    public int jumpAcceptCount() {
+        return jumpAcceptCount;
+    }
+
+    // 정지 판정에서 이동거리로 세지 않는 한 번의 움직임 크기(m). 이보다 작은 움직임은 GPS 흔들림으로 본다
+    public double stopJitter() {
+        return stopJitter;
     }
 
     // 기기 시계가 서버보다 허용 오차 이상 빠른 위치인지. 이런 시각이 추적 상태에 저장되면

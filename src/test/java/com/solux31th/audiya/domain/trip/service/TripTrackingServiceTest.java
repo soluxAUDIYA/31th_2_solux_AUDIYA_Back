@@ -66,7 +66,7 @@ class TripTrackingServiceTest {
 
     @BeforeEach
     void setUp() {
-        TrackingPolicy policy = new TrackingPolicy(50, 2, 25, 10, 20, 0.5, 180, 50, 1.1, 300, 3);
+        TrackingPolicy policy = new TrackingPolicy(50, 2, 25, 10, 20, 0.5, 180, 50, 1.1, 300, 3, 4);
         service = new TripTrackingService(tripService, routeRepository, tripLocationRepository, store, policy);
         Trip trip = trip();
         trip.start(T0);
@@ -230,6 +230,31 @@ class TripTrackingServiceTest {
         assertThat(risks).extracting(TripRiskEvent::type)
                 .containsExactly(TripRiskType.OFF_ROUTE, TripRiskType.OFF_ROUTE);
         assertThat(risks.get(1).eventId()).isNotEqualTo(risks.get(0).eventId());
+    }
+
+    @Test
+    @DisplayName("반경 20m 안이라도 15m 구간을 1m/s로 계속 왕복하면 정지가 아니다")
+    void pacingInsideRadiusIsNotStopped() {
+        // 0.000045도 ≈ 5m. 5초마다 5m씩 0 → 5 → 10 → 15 → 10 → 5 → 0m를 오간다 (기준점에서 최대 15m)
+        double[] offsets = {0, 0.000045, 0.00009, 0.000135, 0.00009, 0.000045};
+        for (int i = 0; i <= 38; i++) {
+            send(location(37.5475 + offsets[i % offsets.length], 126.9648, 5f, T0.plusSeconds(5L * i)));
+        }
+
+        assertThat(risks).isEmpty();
+    }
+
+    @Test
+    @DisplayName("이벤트 ID에는 발생 시각을 밀리초까지 넣는다")
+    void eventIdHasMillis() {
+        send(location(37.5465, 126.9648, 5f, T0));
+        send(location(37.5480, 126.9658, 5f, T0.plusSeconds(20)));
+        send(location(37.5481, 126.9658, 5f, T0.plusSeconds(25).plusNanos(300_000_000)));
+
+        long expectedMillis = T0.plusSeconds(25).plusNanos(300_000_000)
+                .atZone(java.time.ZoneId.of("Asia/Seoul")).toInstant().toEpochMilli();
+        assertThat(risks).extracting(TripRiskEvent::eventId)
+                .containsExactly("OFF_ROUTE:" + TRIP_ID + ":" + expectedMillis);
     }
 
     // 위치를 보내고, 판정된 위험은 risks에 모은다

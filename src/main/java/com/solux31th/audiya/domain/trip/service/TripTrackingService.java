@@ -120,31 +120,43 @@ public class TripTrackingService {
             offRouteNotified = true;
         }
 
-        // 장시간 정지: 기준점 반경 안에 기준 시간 넘게 머물고, 그동안 평균 속도가 느림 (목적지 근처 제외).
-        // 직전 위치와의 순간 속도로 기준점을 바꾸면 GPS가 몇 m만 흔들려도 타이머가 초기화되므로,
-        // 기준점은 반경을 벗어날 때만 바꾸고 속도는 기준점 이후 평균으로 본다
+        // 장시간 정지: 기준점 반경 안에 기준 시간 넘게 머물고, 그동안 평균 이동 속도가 느림 (목적지 근처 제외).
+        // - 기준점은 반경을 벗어날 때만 바꾼다. 순간 속도로 바꾸면 GPS가 몇 m만 흔들려도 타이머가 초기화된다
+        // - 평균 속도는 기준점 이후 실제로 움직인 거리(한 번에 stop-jitter-m 넘게 움직인 것만 합산) ÷ 경과 시간.
+        //   반경 안에서 계속 왕복하는 사람은 정지가 아니고, 제자리에서 흔들리는 좌표는 정지다
         Double anchorLat = state.anchorLat();
         Double anchorLng = state.anchorLng();
         LocalDateTime anchorAt = state.anchorAt();
         boolean stoppedNotified = state.stoppedNotified();
+        double anchorPathDistance = state.anchorPathDistance();
         double fromAnchor = state.hasAnchor() ? GeoUtils.distance(new GeoPoint(anchorLat, anchorLng), current) : 0;
         if (!state.hasAnchor() || fromAnchor > policy.stopRadius()) {
             anchorLat = current.lat();
             anchorLng = current.lng();
             anchorAt = request.recordedAt();
             stoppedNotified = false;
-        } else if (!stoppedNotified
-                && secondsBetween(anchorAt, request.recordedAt()) >= policy.stopSeconds()
-                && fromAnchor / secondsBetween(anchorAt, request.recordedAt()) < policy.stopSpeed()
+            anchorPathDistance = 0;
+        } else {
+            double step = state.hasLastLocation()
+                    ? GeoUtils.distance(new GeoPoint(state.lastLat(), state.lastLng()), current) : 0;
+            if (step > policy.stopJitter()) {
+                anchorPathDistance += step;
+            }
+        }
+        double stayedSeconds = secondsBetween(anchorAt, request.recordedAt());
+        if (!stoppedNotified
+                && stayedSeconds >= policy.stopSeconds()
+                && anchorPathDistance / stayedSeconds < policy.stopSpeed()
                 && GeoUtils.distance(current, destination) > policy.arrivalRadius()) {
-            long stoppedSeconds = (long) secondsBetween(anchorAt, request.recordedAt());
+            long stoppedSeconds = (long) stayedSeconds;
             risks.add(risk(trip, TripRiskType.STOPPED, request, String.format("반경 %dm 안에서 %d초 이상 정지",
                     Math.round(policy.stopRadius()), stoppedSeconds)));
             stoppedNotified = true;
         }
 
         TrackingState next = new TrackingState(current.lat(), current.lng(), request.recordedAt(),
-                offRouteCount, offRouteNotified, anchorLat, anchorLng, anchorAt, stoppedNotified, remaining, eta, 0);
+                offRouteCount, offRouteNotified, anchorLat, anchorLng, anchorAt, stoppedNotified, remaining, eta, 0,
+                anchorPathDistance);
         trackingStore.save(tripId, next);
         return new TrackingResult(new TripLocationResponse(remaining, eta, isOffRoute(next)), risks);
     }
@@ -154,8 +166,9 @@ public class TripTrackingService {
         if (trip.getStatus() != TripStatus.IN_PROGRESS) {
             throw new BusinessException(TripErrorCode.TRIP_NOT_IN_PROGRESS);
         }
+        // 시작 시각은 TripService.startTrip에서 LocalDateTime.now()(JVM 기본 시간대)로 기록되므로 같은 기준으로 비교한다
         long elapsed = trip.getStartedAt() == null ? 0
-                : Math.max(0, Duration.between(trip.getStartedAt(), LocalDateTime.now(ZONE)).toSeconds());
+                : Math.max(0, Duration.between(trip.getStartedAt(), LocalDateTime.now()).toSeconds());
 
         TrackingState state = trackingStore.find(tripId).orElse(TrackingState.empty());
         if (state.hasLastLocation()) {
@@ -223,7 +236,8 @@ public class TripTrackingService {
 
     private TripRiskEvent risk(Trip trip, TripRiskType type, TripLocationRequest request, String reason) {
         Instant occurredAt = request.recordedAt().atZone(ZONE).toInstant();
-        String eventId = type.name() + ":" + trip.getId() + ":" + occurredAt.getEpochSecond();
+        // 초 미만 간격의 위치도 받으므로 밀리초까지 넣어 발생 시각이 다른 이벤트가 같은 ID가 되지 않게 한다
+        String eventId = type.name() + ":" + trip.getId() + ":" + occurredAt.toEpochMilli();
         log.info("귀가 위험 판정 tripId={} type={} reason={} eventId={}", trip.getId(), type, reason, eventId);
         return new TripRiskEvent(trip.getId(), trip.getUserId(), type, reason,
                 request.latitude(), request.longitude(), occurredAt, eventId);

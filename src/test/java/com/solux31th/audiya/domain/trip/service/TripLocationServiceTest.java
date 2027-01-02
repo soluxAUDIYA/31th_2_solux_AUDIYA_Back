@@ -20,6 +20,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -81,6 +82,24 @@ class TripLocationServiceTest {
 
         verify(tripTrackingService).markUndelivered(1L, 10L, TripRiskType.OFF_ROUTE);
         verify(tripTrackingService, never()).markUndelivered(1L, 10L, TripRiskType.STOPPED);
+    }
+
+    @Test
+    @DisplayName("미전달 표시가 실패해도 위치 응답을 돌려주고 나머지 위험 전달을 계속한다")
+    void markUndeliveredFailureIsolated() {
+        TripRiskEvent offRoute = risk(TripRiskType.OFF_ROUTE);
+        TripRiskEvent stopped = risk(TripRiskType.STOPPED);
+        TripLocationResponse response = new TripLocationResponse(300, 270, true);
+        given(tripTrackingService.recordLocation(1L, 10L, request))
+                .willReturn(new TripTrackingService.TrackingResult(response, List.of(offRoute, stopped)));
+        given(tripRiskReporter.report(offRoute)).willReturn(true);
+        willThrow(new IllegalStateException("DB 잠금 실패"))
+                .given(tripTrackingService).markUndelivered(1L, 10L, TripRiskType.OFF_ROUTE);
+
+        TripLocationResponse result = tripLocationService.recordLocation(1L, 10L, request);
+
+        assertThat(result).isEqualTo(response);
+        verify(tripRiskReporter).report(stopped);
     }
 
     private TripRiskEvent risk(TripRiskType type) {

@@ -37,7 +37,8 @@ public class RedisTripTrackingStore implements TripTrackingStore {
                 "1".equals(hash.get("stoppedNotified")),
                 toInteger(hash.get("remainingDistance")),
                 toInteger(hash.get("etaSeconds")),
-                toInt(hash.get("jumpCount"), 0)));
+                toInt(hash.get("jumpCount"), 0),
+                toDoubleOrZero(hash.get("anchorPathDistance"))));
     }
 
     @Override
@@ -55,6 +56,7 @@ public class RedisTripTrackingStore implements TripTrackingStore {
         put(hash, "remainingDistance", state.remainingDistance());
         put(hash, "etaSeconds", state.etaSeconds());
         put(hash, "jumpCount", state.jumpCount());
+        put(hash, "anchorPathDistance", state.anchorPathDistance());
 
         String key = key(tripId);
         redisTemplate.delete(key);
@@ -69,6 +71,11 @@ public class RedisTripTrackingStore implements TripTrackingStore {
 
     private static String key(Long tripId) {
         return "trip:tracking:" + tripId;
+    }
+
+    private static double toDoubleOrZero(Object value) {
+        Double parsed = toDouble(value);
+        return parsed == null ? 0 : parsed;
     }
 
     private static void put(Map<String, String> hash, String field, Object value) {
