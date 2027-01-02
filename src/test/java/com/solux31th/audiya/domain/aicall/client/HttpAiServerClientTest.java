@@ -80,11 +80,20 @@ class HttpAiServerClientTest {
     }
 
     @Test
-    void 오류_응답이나_꺼진_서버에도_예외를_던지지_않는다() {
+    void 오류_응답에도_예외를_던지지_않는다() throws InterruptedException {
         status = 401;
-        assertThatCode(() -> client.requestClose(7L, AiCallEndReason.USER_END)).doesNotThrowAnyException();
 
+        assertThatCode(() -> client.requestClose(7L, AiCallEndReason.USER_END)).doesNotThrowAnyException();
+        // 남은 작업이 끝날 때까지 기다려 401 응답까지 처리되게 한다
+        client.shutdown();
+
+        assertThat(received.getCount()).isZero();
+    }
+
+    @Test
+    void 서버가_꺼져_있어도_예외를_던지지_않는다() {
         server.stop(0);
-        assertThatCode(() -> client.requestClose(8L, AiCallEndReason.USER_END)).doesNotThrowAnyException();
+
+        assertThatCode(() -> client.requestClose(7L, AiCallEndReason.USER_END)).doesNotThrowAnyException();
     }
 }
