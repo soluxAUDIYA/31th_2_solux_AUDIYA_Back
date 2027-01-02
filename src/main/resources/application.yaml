@@ -32,6 +32,8 @@ management:
 # 아래 값은 해당 기능을 구현할 때 주석을 풀어서 사용할 예정
 #
 app:
+  emergency:
+    trip-service-token: ${TRIP_SERVICE_TOKEN:}
   jwt:
     secret: ${JWT_SECRET}
   # TMAP (SK open API). 키는 환경변수로만 넣는다

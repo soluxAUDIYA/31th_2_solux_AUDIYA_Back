@@ -17,7 +17,6 @@ import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,9 +36,6 @@ public class ArrivalNotificationService {
     private final ObjectProvider<ArrivalContactSource> contacts;
     private final GuardianLinkService links;
 
-    @Value("${app.emergency.trip-zone:Asia/Seoul}")
-    private ZoneId tripZone;
-
     @Transactional
     public Optional<ArrivalNotificationResponse> receive(Long tripId, ArrivalNotificationRequest request) {
         Trip trip = em.find(Trip.class, tripId, LockModeType.PESSIMISTIC_WRITE);
@@ -47,7 +43,7 @@ public class ArrivalNotificationService {
             throw new BusinessException(CommonErrorCode.NOT_FOUND);
         }
         if (trip.getStatus() != TripStatus.COMPLETED || trip.getEndedAt() == null
-                || !trip.getEndedAt().atZone(tripZone).toInstant().equals(request.arrivedAt().truncatedTo(ChronoUnit.MICROS))) {
+                || !trip.getEndedAt().atZone(ZoneId.systemDefault()).toInstant().equals(request.arrivedAt().truncatedTo(ChronoUnit.MICROS))) {
             throw new BusinessException(EmergencyErrorCode.ARRIVAL_CONFLICT);
         }
         if (eventUsedByOtherTrip(tripId, request.eventId())) {

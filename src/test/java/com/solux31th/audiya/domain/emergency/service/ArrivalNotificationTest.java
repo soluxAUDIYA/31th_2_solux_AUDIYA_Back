@@ -21,13 +21,13 @@ import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import java.util.TimeZone;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -48,13 +48,27 @@ class ArrivalNotificationTest {
 
     @BeforeEach
     void setUp() {
-        ReflectionTestUtils.setField(service, "tripZone", ZoneId.of("Asia/Seoul"));
         when(em.find(Trip.class, 12L, LockModeType.PESSIMISTIC_WRITE)).thenReturn(trip);
         when(trip.getUserId()).thenReturn(7L);
         when(trip.getStatus()).thenReturn(TripStatus.COMPLETED);
-        when(trip.getEndedAt()).thenReturn(LocalDateTime.parse("2026-11-08T21:45:02"));
+        when(trip.getEndedAt()).thenReturn(LocalDateTime.ofInstant(ARRIVED, ZoneId.systemDefault()));
         when(provider.getIfAvailable()).thenReturn(contacts);
         when(provider.getObject()).thenReturn(contacts);
+    }
+
+    @Test
+    void comparesTripEndedAtUsingTheSameJvmZoneAsTripService() {
+        TimeZone previous = TimeZone.getDefault();
+        try {
+            when(contacts.select(7L)).thenReturn(new Selection(false, List.of()));
+            for (String zone : List.of("UTC", "Asia/Seoul")) {
+                TimeZone.setDefault(TimeZone.getTimeZone(zone));
+                when(trip.getEndedAt()).thenReturn(LocalDateTime.ofInstant(ARRIVED, ZoneId.systemDefault()));
+                assertThat(service.receive(12L, REQUEST).orElseThrow().notificationStatus()).isEqualTo("SKIPPED_DISABLED");
+            }
+        } finally {
+            TimeZone.setDefault(previous);
+        }
     }
 
     @Test
